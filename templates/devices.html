@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}Приборы учёта{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Приборы учёта</h1>
+  <a class="button primary" href="{{ url_for('devices.new_device') }}">+ Добавить прибор</a>
+</div>
+
+{# Блок статистики временно скрыт по просьбе пользователя.
+   Чтобы вернуть — раскомментируйте разметку ниже.
+<div class="stats">
+  <div class="stat stat-devices">
+    <span class="stat-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5l3.2 2"/><path d="M12 3.5v1.8M20.5 12h-1.8M12 20.5v-1.8M3.5 12h1.8"/>
+      </svg>
+    </span>
+    <span class="stat-body"><span class="stat-value">{{ stats.devices }}</span><span class="stat-label">Приборов</span></span>
+  </div>
+  <div class="stat stat-readings">
+    <span class="stat-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 19V5"/><path d="M4 19h16"/><path d="M7 15l3.5-4 3 2.5L18 8"/>
+      </svg>
+    </span>
+    <span class="stat-body"><span class="stat-value">{{ stats.readings }}</span><span class="stat-label">Показаний</span></span>
+  </div>
+  <div class="stat stat-anomalies {{ 'is-alert' if stats.anomalies else '' }}">
+    <span class="stat-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 4 2.8 19.5h18.4L12 4z"/><path d="M12 10v4"/><path d="M12 17h.01"/>
+      </svg>
+    </span>
+    <span class="stat-body"><span class="stat-value">{{ stats.anomalies }}</span><span class="stat-label">Аномалий</span></span>
+  </div>
+  {% if current_user and current_user['role'] == 'admin' %}
+    <div class="stat stat-users">
+      <span class="stat-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="9" cy="8.5" r="3.5"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16.5 5.6a3.5 3.5 0 0 1 0 6.8M18 14.6c2 .7 3.5 2.4 3.5 4.9"/>
+        </svg>
+      </span>
+      <span class="stat-body"><span class="stat-value">{{ stats.users }}</span><span class="stat-label">Пользователей</span></span>
+    </div>
+  {% endif %}
+</div>
+#}
+{% if devices %}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Тип</th><th>Заводской №</th><th>Место установки</th><th>Разрядность</th><th>Показаний</th><th>Владелец</th><th></th></tr></thead>
+  <tbody>
+  {% for d in devices %}
+    <tr>
+      <td>{{ 'Вода' if d.kind == 'water' else 'Электроэнергия' }}</td>
+      <td><strong>{{ d.serial }}</strong></td>
+      <td>{{ d.location }}</td>
+      <td>{{ d.digits }} разр. / {{ d.dials }} циферб.</td>
+      <td>{{ d.reading_count }}</td>
+      <td>{{ d.owner_name }}</td>
+      <td class="actions">
+        <a href="{{ url_for('dashboard.new_reading', device_id=d.id) }}">Снять</a>
+        <a href="{{ url_for('dashboard.batch_readings', device_id=d.id) }}">Пакетно</a>
+        <a href="{{ url_for('dashboard.history', device_id=d.id) }}">История</a>
+        <a href="{{ url_for('devices.edit_device', device_id=d.id) }}">Изменить</a>
+        <form method="post" action="{{ url_for('devices.delete_device', device_id=d.id) }}" class="inline" onsubmit="return confirm('Удалить прибор и всю историю?')">
+          <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+          <button class="link-button danger">Удалить</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p class="empty">Приборов пока нет. Добавьте первый счётчик.</p>
+{% endif %}
+{% endblock %}

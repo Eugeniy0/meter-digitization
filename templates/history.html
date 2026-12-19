@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}История — {{ device.serial }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>История: {{ device.serial }}</h1>
+  <div class="row">
+    <a class="button secondary" href="{{ url_for('dashboard.new_reading', device_id=device.id) }}">+ Новое показание</a>
+    <a class="button secondary" href="{{ url_for('dashboard.batch_readings', device_id=device.id) }}">Пакетно</a>
+    <a class="button" href="{{ url_for('exports.export', device_id=device.id, fmt='csv') }}">CSV</a>
+    <a class="button" href="{{ url_for('exports.export', device_id=device.id, fmt='xlsx') }}">Excel</a>
+  </div>
+</div>
+
+<section class="card">
+  <h2>График потребления</h2>
+  {% if series %}
+    <div class="chart" id="chart" data-values='{{ series|tojson }}'></div>
+  {% else %}
+    <p class="hint">Добавьте минимум два показания, чтобы увидеть график.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Таблица показаний</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Дата</th><th>Значение</th><th>Исходное</th><th>Правка</th><th>Аномалия</th><th>Примечание</th><th></th></tr></thead>
+    <tbody>
+    {% for r in readings %}
+      <tr>
+        <td>{{ r.reading_at }}</td>
+        <td><strong>{{ '%g'|format(r.value) }}</strong></td>
+        <td>{{ '%g'|format(r.original_value) if r.original_value is not none else '—' }}</td>
+        <td>{{ 'да' if r.manually_edited else 'нет' }}</td>
+        <td>
+          {% if r.anomaly_message %}
+            <span class="badge {{ r.anomaly_severity }}">{{ r.anomaly_message }}</span>
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ r.note }}</td>
+        <td>
+          <form method="post" action="{{ url_for('dashboard.correct_reading', device_id=device.id, reading_id=r.id) }}" class="inline correction-form">
+            <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+            <input type="number" step="any" min="0" name="value" value="{{ '%g'|format(r.value) }}" required>
+            <button class="link-button" type="submit">Исправить</button>
+          </form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Регистрация — Оцифровка счётчиков{% endblock %}
+{% block content %}
+<section class="card auth-card">
+  <h1>Регистрация обходчика</h1>
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <label>Логин<input name="username" required minlength="3" autocomplete="username"></label>
+    <label>Пароль<input type="password" name="password" required minlength="6" autocomplete="new-password"></label>
+    <button type="submit" class="primary">Зарегистрироваться</button>
+  </form>
+  <p>Уже есть аккаунт? <a href="{{ url_for('auth.login') }}">Войти</a></p>
+</section>
+{% endblock %}

@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Сводный отчёт{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Сводный отчёт</h1>
+  <div class="row">
+    <a class="button" href="{{ url_for('admin.report_csv') }}">CSV</a>
+  </div>
+</div>
+<section class="card">
+  <p>Приборов: <strong>{{ summary.devices }}</strong> · Показаний: <strong>{{ summary.readings }}</strong> · Аномалий: <strong>{{ anomalies|length }}</strong></p>
+</section>
+<section class="card">
+  <h2>По пользователям</h2>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Пользователь</th><th>Роль</th><th>Приборов</th><th>Показаний</th></tr></thead>
+    <tbody>
+    {% for p in per_user %}
+      <tr><td>{{ p.username }}</td><td>{{ p.role }}</td><td>{{ p.devices }}</td><td>{{ p.readings }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+<section class="card">
+  <h2>Последние аномалии</h2>
+  {% if anomalies %}
+    <ul class="notifications">
+      {% for a in anomalies %}
+        <li class="notification"><strong>{{ a.serial }}</strong> · {{ a.username }} · {{ a.reading_at }}
+          <p>{{ a.message }}</p></li>
+      {% endfor %}
+    </ul>
+  {% else %}<p class="empty">Аномалий нет.</p>{% endif %}
+</section>
+{% endblock %}

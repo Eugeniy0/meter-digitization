@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Уведомления{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Уведомления об аномалиях</h1></div>
+<section class="card">
+  {% if notifications %}
+    <ul class="notifications">
+      {% for n in notifications %}
+        <li class="notification {{ 'unread' if not n.is_read else '' }}">
+          <strong>{{ n.title }}</strong> · {{ n.serial }} · {{ n.created_at }}
+          <p>{{ n.message }}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">Аномалий пока не обнаружено.</p>
+  {% endif %}
+</section>
+{% endblock %}

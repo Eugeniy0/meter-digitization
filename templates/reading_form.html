@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Снятие показаний — {{ device.serial }}{% endblock %}
+{% block content %}
+<section class="card auth-card wide">
+  <h1>Снятие показаний: {{ device.serial }}</h1>
+  <p class="hint">{{ 'Вода' if device.kind == 'water' else 'Электроэнергия' }} · {{ device.location }} · {{ device.digits }} разр.</p>
+
+  <form method="post" enctype="multipart/form-data" id="reading-form"
+        data-recognize-url="{{ url_for('api.recognize_photo', device_id=device.id) }}">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <label>Фотография циферблата
+      <input type="file" name="photo" id="photo" accept="image/*">
+    </label>
+    <div class="row">
+      <button type="button" class="secondary" id="open-camera">Съёмка с камеры</button>
+      <span id="camera-status" class="hint"></span>
+    </div>
+    <video id="camera-preview" autoplay playsinline hidden></video>
+    <canvas id="camera-canvas" hidden></canvas>
+    <img id="photo-preview" class="preview" alt="Предпросмотр" hidden>
+
+    {% if recognized and recognized.value is not none %}
+      <div class="flash success">
+        Распознано: <strong>{{ recognized.pattern or recognized.text }}</strong>
+        (уверенность {{ '%.0f'|format(recognized.confidence * 100) }}%, метод {{ recognized.method }}).
+        {% if recognized.pattern and 'X' in recognized.pattern %}Цифры вместо X введите вручную.{% endif %}
+        Проверьте значение и при необходимости исправьте его перед сохранением.
+      </div>
+    {% endif %}
+    <div id="recognize-status" class="hint"></div>
+
+    <input type="hidden" name="original_value" id="original-value"
+           value="{{ recognized.value if recognized and recognized.value is not none else '' }}">
+    <input type="hidden" name="image_path" id="image-path" value="{{ image_path or '' }}">
+
+    <label>Значение показания
+      <input type="number" step="any" min="0" name="value" id="value"
+             value="{{ recognized.value if recognized and recognized.value is not none else defaults.get('value', '') }}"
+             placeholder="Введите цифры с циферблата или приложите фото">
+      <span class="hint">Приложите фото — значение распознается автоматически, вам останется его подтвердить.</span>
+    </label>
+    <label>Дата и время снятия
+      <input type="datetime-local" name="reading_at" value="{{ defaults.get('reading_at', now) }}" required>
+    </label>
+    <label>Примечание<textarea name="note" rows="2">{{ defaults.get('note', '') }}</textarea></label>
+    <button type="submit" class="primary">Сохранить показание</button>
+  </form>
+</section>
+{% endblock %}

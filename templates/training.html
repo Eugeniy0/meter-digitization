@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Обучение модели{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Обучение модели распознавания</h1>
+</div>
+
+<section class="card auth-card wide">
+  <h2>1. Загрузить фото с правильным значением</h2>
+  <p class="hint">Фото сохраняются в размеченный набор, правильное значение становится меткой для обучения.</p>
+  <form method="post" action="{{ url_for('training.upload') }}" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <label>Фотографии (можно несколько)
+      <input type="file" name="photos" accept="image/*" multiple required>
+    </label>
+    <label>Правильное значение
+      <input type="text" name="value" inputmode="decimal" placeholder="Например, 1465 или 492.8" required>
+    </label>
+    <label>Разрядность шкалы (сколько цифр в целой части)
+      <input type="number" name="digits" min="1" max="12" value="6" required>
+    </label>
+    <label>Тип прибора
+      <select name="kind">
+        <option value="water">Вода</option>
+        <option value="electricity">Электроэнергия</option>
+      </select>
+    </label>
+    <button type="submit" class="primary">Добавить в набор</button>
+  </form>
+</section>
+
+<section class="card">
+  <div class="page-head">
+    <h2>2. Обучить и проверить</h2>
+    <form method="post" action="{{ url_for('training.train_model') }}">
+      <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+      <button type="submit" class="primary">Обучить модель</button>
+    </form>
+  </div>
+  <p class="hint">Обучение занимает несколько секунд. После него автоматически замеряется точность на размеченных фото.</p>
+  {% if output %}
+    <pre class="console">{{ output }}</pre>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Размеченный набор ({{ rows|length }})</h2>
+  {% if rows %}
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Файл</th><th>Значение</th><th>Разрядов</th><th>Тип</th><th></th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.name }} {% if not row.exists %}<span class="badge danger">нет файла</span>{% endif %}</td>
+          <td><strong>{{ row.value }}</strong></td>
+          <td>{{ row.digits }}</td>
+          <td>{{ row.kind }}</td>
+          <td>
+            <form method="post" action="{{ url_for('training.delete_sample') }}" class="inline">
+              <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+              <input type="hidden" name="name" value="{{ row.name }}">
+              <button class="link-button danger" type="submit">Удалить</button>
+            </form>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  {% else %}
+    <p class="empty">Пока пусто — добавьте первое фото выше.</p>
+  {% endif %}
+</section>
+{% endblock %}

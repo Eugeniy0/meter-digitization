@@ -1,0 +1,4 @@
+{
+  "meter_water_1.jpg": {"kind": "water", "digits": 6, "dials": 1, "value": 123},
+  "meter_electric_1.jpg": {"kind": "electricity", "digits": 5, "dials": 1, "value": 289.5}
+}

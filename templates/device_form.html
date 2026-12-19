@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Редактирование прибора' if device.id else 'Новый прибор' }}{% endblock %}
+{% block content %}
+<section class="card auth-card wide">
+  <h1>{{ 'Редактирование прибора' if device.id else 'Добавление прибора' }}</h1>
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <label>Тип
+      <select name="kind">
+        <option value="water" {% if device.kind == 'water' %}selected{% endif %}>Вода</option>
+        <option value="electricity" {% if device.kind == 'electricity' %}selected{% endif %}>Электроэнергия</option>
+      </select>
+    </label>
+    <label>Заводской номер<input name="serial" value="{{ device.serial or '' }}" required></label>
+    <label>Место установки<input name="location" value="{{ device.location or '' }}" required placeholder="Например, кв. 12, кухня"></label>
+    <label>Разрядность шкалы (цифр)<input type="number" name="digits" min="1" max="12" value="{{ device.digits or 6 }}" required></label>
+    <label>Число циферблатов<input type="number" name="dials" min="1" max="12" value="{{ device.dials or 1 }}" required></label>
+    <div class="row">
+      <button type="submit" class="primary">Сохранить</button>
+      <a href="{{ url_for('devices.list_devices') }}" class="button secondary">Отмена</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Пользователи{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Управление пользователями</h1></div>
+<section class="card">
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Логин</th><th>Роль</th><th>Статус</th><th>Приборов</th><th></th></tr></thead>
+  <tbody>
+  {% for u in users %}
+    <tr>
+      <td>{{ u.username }}</td>
+      <td>
+        <form method="post" action="{{ url_for('admin.change_role', user_id=u.id) }}" class="inline">
+          <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+          <select name="role" onchange="this.form.submit()">
+            <option value="user" {% if u.role == 'user' %}selected{% endif %}>Пользователь</option>
+            <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>Администратор</option>
+          </select>
+        </form>
+      </td>
+      <td>{{ 'Заблокирован' if u.is_blocked else 'Активен' }}</td>
+      <td>{{ u.device_count }}</td>
+      <td class="actions">
+        <form method="post" action="{{ url_for('admin.toggle_block', user_id=u.id) }}" class="inline">
+          <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+          <button class="link-button" type="submit">{{ 'Разблокировать' if u.is_blocked else 'Заблокировать' }}</button>
+        </form>
+        <form method="post" action="{{ url_for('admin.reset_password', user_id=u.id) }}" class="inline">
+          <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+          <input type="password" name="password" minlength="6" placeholder="новый пароль" required size="12">
+          <button class="link-button" type="submit">Сбросить пароль</button>
+        </form>
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</section>
+{% endblock %}

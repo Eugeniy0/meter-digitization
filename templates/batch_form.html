@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Пакетная загрузка — {{ device.serial }}{% endblock %}
+{% block content %}
+<section class="card auth-card wide">
+  <h1>Пакетная загрузка: {{ device.serial }}</h1>
+  <p class="hint">{{ 'Вода' if device.kind == 'water' else 'Электроэнергия' }} · {{ device.location }} · {{ device.digits }} разр. / {{ device.dials }} циферб.</p>
+  <form method="post" enctype="multipart/form-data">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <input type="hidden" name="action" value="recognize">
+    <label>Изображения показаний (можно несколько за раз)
+      <input type="file" name="photos" accept="image/*" multiple required>
+    </label>
+    <button type="submit" class="primary">Распознать</button>
+  </form>
+</section>
+
+{% if rows %}
+<section class="card">
+  <h2>Результаты распознавания</h2>
+  <p class="hint">Проверьте значения (можно исправить любое, в том числе нераспознанное), укажите даты и отметьте, какие сохранить.</p>
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <input type="hidden" name="action" value="save">
+    <input type="hidden" name="row_count" value="{{ rows|length }}">
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>Файл</th><th>Статус</th><th>Значение</th><th>Дата и время</th><th>Сохранить</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.file }}</td>
+          <td>{{ row.status }}</td>
+          <td>
+            <input type="number" step="any" min="0" name="value_{{ loop.index0 }}" value="{{ row.value }}">
+            <input type="hidden" name="original_{{ loop.index0 }}" value="{{ row.original }}">
+            <input type="hidden" name="image_{{ loop.index0 }}" value="{{ row.image_path }}">
+          </td>
+          <td><input type="datetime-local" name="date_{{ loop.index0 }}" value="{{ now }}" required></td>
+          <td><input type="checkbox" name="keep_{{ loop.index0 }}" value="1" {% if row.ok %}checked{% endif %}></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <button type="submit" class="primary">Сохранить отмеченные</button>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

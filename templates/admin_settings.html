@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Настройки аномалий{% endblock %}
+{% block content %}
+<div class="page-head"><h1>Пороги выявления аномалий</h1></div>
+<section class="card auth-card wide">
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <label>Допустимый рост потребления, %
+      <input type="number" step="0.1" min="0.1" name="growth_percent" value="{{ settings.growth_percent }}" required>
+    </label>
+    <label>Минимальный интервал между снятиями, часов
+      <input type="number" step="0.1" min="0.1" name="min_interval_hours" value="{{ settings.min_interval_hours }}" required>
+    </label>
+    <label>Максимальный интервал между снятиями, дней
+      <input type="number" step="1" min="1" name="max_interval_days" value="{{ settings.max_interval_days }}" required>
+    </label>
+    <button type="submit" class="primary">Сохранить</button>
+  </form>
+</section>
+{% endblock %}

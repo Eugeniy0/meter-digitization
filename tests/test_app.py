@@ -1,0 +1,262 @@
+"""Automated tests for the meter digitization web app."""
+
+from __future__ import annotations
+
+import io
+
+import pytest
+
+from app import create_app
+from app.anomalies import detect_anomalies
+
+
+@pytest.fixture()
+def client(tmp_path, monkeypatch):
+    import app as package
+
+    monkeypatch.setattr(package, "DB_PATH", tmp_path / "test.db")
+    monkeypatch.setattr(package, "UPLOAD_DIR", tmp_path / "uploads")
+    application = create_app({"TESTING": True, "SECRET_KEY": "test"})
+    return application.test_client()
+
+
+def test_register_login_device_readings_and_reports(client):
+    assert client.post(
+        "/register", data={"username": "worker", "password": "password1"}, follow_redirects=True
+    ).status_code == 200
+    assert "Приборы учёта" in client.post(
+        "/login", data={"username": "worker", "password": "password1"}, follow_redirects=True
+    ).data.decode("utf-8", "ignore")
+    assert client.post(
+        "/devices/new",
+        data={"kind": "electricity", "serial": "E-1", "location": "Коридор", "digits": "6", "dials": "1"},
+        follow_redirects=True,
+    ).status_code == 200
+    for date, value in [
+        ("2026-01-01T10:00", 100),
+        ("2026-01-04T10:00", 105),
+        ("2026-01-05T10:00", 190),
+    ]:
+        client.post(
+            "/devices/1/readings/new",
+            data={"value": str(value), "reading_at": date, "note": ""},
+            follow_redirects=True,
+        )
+    history = client.get("/devices/1/history").data.decode("utf-8", "ignore")
+    assert "Резкий рост" in history
+    assert client.get("/devices/1/export.csv").status_code == 200
+    assert client.get("/devices/1/export.xlsx").status_code == 200
+    client.post("/devices/1/readings/3", data={"value": "106"}, follow_redirects=True)
+    corrected = client.get("/devices/1/history").data.decode("utf-8", "ignore")
+    assert "106" in corrected
+    # After a manual correction the stale anomaly badge must disappear.
+    assert "Резкий рост" not in corrected
+
+
+def _login_and_device(client):
+    client.post("/register", data={"username": "user2", "password": "password2"})
+    client.post("/login", data={"username": "user2", "password": "password2"})
+    client.post(
+        "/devices/new",
+        data={"kind": "water", "serial": "W-9", "location": "Кухня", "digits": "6", "dials": "1"},
+    )
+
+
+def _test_image(tmp_path):
+    import cv2
+    import numpy as np
+
+    image = np.full((140, 420, 3), 255, dtype=np.uint8)
+    cv2.putText(image, "100123", (20, 105), cv2.FONT_HERSHEY_SIMPLEX, 2.6, (0, 0, 0), 6, cv2.LINE_AA)
+    path = tmp_path / "meter.png"
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    path.write_bytes(encoded.tobytes())
+    return path
+
+
+def test_photo_confirmation_step_and_manual_flag(client, tmp_path):
+    import io
+
+    _login_and_device(client)
+    image = _test_image(tmp_path)
+    with image.open("rb") as handle:
+        data = {"photo": (io.BytesIO(handle.read()), "meter.png"), "reading_at": "2026-02-01T10:00"}
+        response = client.post("/devices/1/readings/new", data=data, follow_redirects=False)
+    text = response.data.decode("utf-8", "ignore")
+    assert response.status_code == 200
+    assert 'id="reading-form"' in text
+    # The confirmation step must not save the reading yet.
+    history = client.get("/devices/1/history").data.decode("utf-8", "ignore")
+    assert "2026-02-01T10:00" not in history
+    # Second step: corrected value with original preserved.
+    client.post(
+        "/devices/1/readings/new",
+        data={"value": "100125", "original_value": "100123", "reading_at": "2026-02-01T10:00"},
+        follow_redirects=True,
+    )
+    history = client.get("/devices/1/history").data.decode("utf-8", "ignore")
+    assert "100125" in history and "100123" in history and "да" in history
+
+
+def test_recognition_reads_cyrillic_path(tmp_path):
+    import cv2
+    import numpy as np
+
+    from app.recognition import recognize
+
+    folder = tmp_path / "кириллица"  # non-ASCII path, as on Windows with a Russian user name
+    folder.mkdir()
+    image = np.full((150, 460, 3), 255, dtype=np.uint8)
+    cv2.putText(image, "100123", (20, 112), cv2.FONT_HERSHEY_SIMPLEX, 2.8, (0, 0, 0), 6, cv2.LINE_AA)
+    ok, encoded = cv2.imencode(".png", image)
+    assert ok
+    path = folder / "meter.png"
+    path.write_bytes(encoded.tobytes())
+    result = recognize(path, digits=6)
+    assert set(result) >= {"value", "confidence", "text", "method"}
+
+
+def test_csrf_protection(tmp_path, monkeypatch):
+    import re
+
+    import app as package
+
+    monkeypatch.setattr(package, "DB_PATH", tmp_path / "csrf.db")
+    monkeypatch.setattr(package, "UPLOAD_DIR", tmp_path / "uploads")
+    application = create_app(
+        {"TESTING": True, "CSRF_PROTECT_TESTS": True, "SECRET_KEY": "csrf-test"}
+    )
+    client = application.test_client()
+    page = client.get("/register").data.decode("utf-8")
+    token = re.search(r'name="_csrf_token" value="([^"]+)"', page).group(1)
+
+    rejected = client.post(
+        "/register", data={"username": "nocsrf", "password": "password1"}
+    )
+    assert rejected.status_code == 400
+
+    accepted = client.post(
+        "/register",
+        data={"username": "nocsrf", "password": "password1", "_csrf_token": token},
+    )
+    assert accepted.status_code == 302
+
+
+def test_batch_upload_saves_confirmed_rows(client, tmp_path):
+    _login_and_device(client)
+    image = _test_image(tmp_path)
+    with image.open("rb") as handle:
+        response = client.post(
+            "/devices/1/readings/batch",
+            data={"action": "recognize", "photos": [(io.BytesIO(handle.read()), "a.png")]},
+            content_type="multipart/form-data",
+        )
+    assert response.status_code == 200
+    page = response.data.decode("utf-8", "ignore")
+    assert "Результаты распознавания" in page
+    saved = client.post(
+        "/devices/1/readings/batch",
+        data={
+            "action": "save",
+            "row_count": "2",
+            "value_0": "123456",
+            "original_0": "123000",
+            "image_0": "",
+            "date_0": "2026-03-01T10:00",
+            "keep_0": "1",
+            # Second row was not recognized: the value is typed by hand.
+            "value_1": "777",
+            "original_1": "",
+            "image_1": "",
+            "date_1": "2026-03-02T10:00",
+            "keep_1": "1",
+        },
+        follow_redirects=True,
+    )
+    history = saved.data.decode("utf-8", "ignore")
+    assert "123456" in history and "123000" in history
+    assert "777" in history
+
+
+def test_numeric_normalization_keeps_lcd_decimal():
+    from app.recognition import _normalize_numeric
+
+    assert _normalize_numeric("492.80 kWh") == "492.80"
+    assert _normalize_numeric("0,88") == "0.88"
+    assert _normalize_numeric("0001013m3") == "0001013"
+    assert _normalize_numeric("18-162436") == "18162436"
+
+
+def test_training_page_saves_labels(tmp_path, monkeypatch):
+    import json
+
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+    from app import training
+
+    monkeypatch.setattr(package, "DB_PATH", tmp_path / "train.db")
+    monkeypatch.setattr(package, "UPLOAD_DIR", tmp_path / "uploads")
+    monkeypatch.setattr(training, "SAMPLES", tmp_path / "samples")
+    monkeypatch.setattr(training, "LABELS", tmp_path / "samples" / "labels.json")
+    application = create_app({"TESTING": True, "SECRET_KEY": "t"})
+
+    con = package._connect()
+    con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss", generate_password_hash("password1")),
+    )
+    con.commit()
+    con.close()
+
+    client = application.test_client()
+    client.post("/login", data={"username": "boss", "password": "password1"})
+    image = _test_image(tmp_path)
+    response = client.post(
+        "/training/upload",
+        data={
+            "value": "1465",
+            "digits": "8",
+            "kind": "water",
+            "photos": [(io.BytesIO(image.read_bytes()), "meter.png")],
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert "Сохранено фото: 1" in response.data.decode("utf-8", "ignore")
+    labels = json.loads((tmp_path / "samples" / "labels.json").read_text(encoding="utf-8"))
+    assert list(labels.values())[0]["value"] == 1465
+    assert client.get("/training/").status_code == 200
+
+
+def test_digit_model_inference():
+    import cv2
+    import numpy as np
+
+    from app.digit_model import available, classify
+
+    assert available()
+    image = np.full((80, 60), 255, dtype=np.uint8)
+    cv2.putText(image, "7", (10, 60), cv2.FONT_HERSHEY_SIMPLEX, 2.0, 0, 5, cv2.LINE_AA)
+    digit, prob = classify(image)
+    assert 0 <= digit <= 9
+    assert 0.0 <= prob <= 1.0
+
+
+def test_anomaly_decrease():
+    result = detect_anomalies(
+        {"value": 100, "reading_at": "2026-01-01T10:00"},
+        {"value": 99, "reading_at": "2026-01-02T10:00"},
+        {"growth_percent": 30, "min_interval_hours": 1, "max_interval_days": 120},
+    )
+    assert any(a["kind"] == "decrease" for a in result)
+
+
+def test_anomaly_gap():
+    result = detect_anomalies(
+        {"value": 100, "reading_at": "2026-01-01T10:00"},
+        {"value": 110, "reading_at": "2026-06-01T10:00"},
+        {"growth_percent": 30, "min_interval_hours": 1, "max_interval_days": 120},
+    )
+    assert any(a["kind"] == "interval_long" for a in result)
