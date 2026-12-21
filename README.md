@@ -48,7 +48,7 @@ python run.py
 6. регистрирует systemd-сервис `meter-digitization`.
 
 ```bash
-sudo REPO_URL=https://github.com/<ваша-команда>/<репозиторий>.git bash install.sh
+sudo REPO_URL=https://github.com/Eugeniy0/meter-digitization.git bash install.sh
 ```
 
 Переключение моделей в проекте **не используется**: в `opencode.json` и в `install.sh` задана одна разрешённая free-модель из ТЗ.

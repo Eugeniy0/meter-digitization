@@ -3,7 +3,7 @@
 # Запуск: sudo REPO_URL=... bash install.sh
 set -euo pipefail
 
-REPO_URL="${REPO_URL:-https://github.com/your-team/meter-digitization.git}"
+REPO_URL="${REPO_URL:-https://github.com/Eugeniy0/meter-digitization.git}"
 APP_DIR="${APP_DIR:-/opt/meter-digitization}"
 RUN_USER="${SUDO_USER:-$USER}"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
