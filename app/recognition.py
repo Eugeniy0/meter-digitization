@@ -23,6 +23,20 @@ _DIGITS = "0123456789"
 _RAPID_ENGINE = None
 
 
+def _split_reading(text: str, digits: int) -> tuple[str, float]:
+    """Split a recognized value by the configured integer-digit count.
+
+    Extra digits on the right are the fractional part: with 6 integer digits
+    the LCD value 1175697 means 117569.7, not 117569.
+    """
+    integer, _, fraction = text.partition(".")
+    if len(integer) > digits:
+        fraction = integer[digits:] + fraction
+        integer = integer[:digits]
+    combined = integer + (("." + fraction) if fraction else "")
+    return combined, float(combined)
+
+
 def _normalize_numeric(text: str) -> str:
     """Keep the decimal separator of LCD displays, drop units and letters."""
     # Drop a trailing unit such as "m3" or "kWh" so its digit is not counted.
@@ -362,26 +376,25 @@ def recognize(path: str | Path, digits: int = 6, dials: int = 1) -> dict:
     def with_pattern(result, digits_count):
         """Mark unread positions with X, e.g. 43865X for a six-digit scale."""
         text = result.get("text", "")
-        if len(text) < digits_count:
-            result["pattern"] = text + "X" * (digits_count - len(text))
+        integer, _, fraction = text.partition(".")
+        if len(integer) < digits_count:
+            pattern = integer + "X" * (digits_count - len(integer))
         else:
-            result["pattern"] = text[:digits_count]
+            pattern = integer[:digits_count]
+        if fraction:
+            pattern += "." + fraction
+        result["pattern"] = pattern
         return result
 
     def accept(token):
         text, score = token[0], token[1]
         exact = int_len(token) == digits
-        has_fraction = "." in text
-        integer, _, fraction = text.partition(".")
-        if len(integer) > digits:
-            integer = integer[:digits]  # integer part is on the left
-            has_fraction = False
-        text = integer + ("." + fraction if has_fraction else "")
-        min_len = 1 if has_fraction else max(1, digits - 2)
-        if len(integer) < min_len or score < 0.4:
+        text, value = _split_reading(text, digits)
+        min_len = 1 if "." in text else max(1, digits - 2)
+        if len(text.split(".")[0]) < min_len or score < 0.4:
             return None
         return {
-            "value": float(text),
+            "value": value,
             "confidence": round(min(1.0, score) * (1.0 if exact else 0.6), 3),
             "text": text,
             "method": "rapidocr",

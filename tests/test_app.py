@@ -188,6 +188,15 @@ def test_numeric_normalization_keeps_lcd_decimal():
     assert _normalize_numeric("18-162436") == "18162436"
 
 
+def test_extra_digits_become_fraction():
+    from app.recognition import _split_reading
+
+    assert _split_reading("1175697", 6) == ("117569.7", 117569.7)
+    assert _split_reading("438653", 5) == ("43865.3", 43865.3)
+    assert _split_reading("100717", 6) == ("100717", 100717.0)
+    assert _split_reading("492.80", 3) == ("492.80", 492.8)
+
+
 def test_training_page_saves_labels(tmp_path, monkeypatch):
     import json
 
