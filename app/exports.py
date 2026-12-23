@@ -25,6 +25,12 @@ HEADERS = [
 ]
 
 
+def _num(value):
+    """Render whole numbers without a trailing .0, keep fractions intact."""
+    number = float(value)
+    return int(number) if number.is_integer() else number
+
+
 def rows_for(device_id: int):
     db = get_db()
     readings = db.execute(
@@ -42,9 +48,9 @@ def rows_for(device_id: int):
         rows.append(
             [
                 r["reading_at"],
-                value,
-                consumption,
-                r["original_value"] if r["original_value"] is not None else "",
+                _num(value),
+                _num(consumption) if consumption != "" else "",
+                _num(r["original_value"]) if r["original_value"] is not None else "",
                 "да" if r["manually_edited"] else "нет",
                 r["note"] or "",
                 r["anomaly_text"] or "",
