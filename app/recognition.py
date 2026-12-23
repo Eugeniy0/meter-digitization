@@ -91,6 +91,10 @@ def _rapid_variants(image: np.ndarray) -> list[tuple[str, float, tuple[int, int,
             digits = _normalize_numeric(text)
             if len(digits.replace(".", "")) < 3:
                 continue
+            # "18-162436", "123/45" and similar are serial numbers or specs,
+            # not meter readings: they must not win the selection.
+            if re.search(r"\d\s*[-/]\s*\d", text):
+                score *= 0.5
             xs = [point[0] for point in box]
             ys = [point[1] for point in box]
             bbox = (
@@ -349,29 +353,33 @@ def recognize(path: str | Path, digits: int = 6, dials: int = 1) -> dict:
     def pick(tokens):
         if not tokens:
             return None
-        # Reading digits are the largest numbers on the meter; serial numbers,
-        # watermarks and service labels are printed much smaller.
+        # Reading digits are usually the largest numbers on the meter. This is
+        # a soft weight (not a hard cut): serials are sometimes printed larger.
         tallest = max(t[2][3] for t in tokens)
-        big = [t for t in tokens if t[2][3] >= 0.55 * tallest] or tokens
-        exact = [t for t in big if int_len(t) == digits]
-        near = [t for t in big if int_len(t) in (digits - 1, digits + 1)]
+
+        def weight(token):
+            height = token[2][3]
+            return token[1] * (height / tallest) ** 0.5 * min(int_len(token), digits)
+
+        exact = [t for t in tokens if int_len(t) == digits]
+        near = [t for t in tokens if int_len(t) in (digits - 1, digits + 1)]
         if exact:
             pool = exact
         elif near:
             pool = near
-        elif any(int_len(t) > digits for t in big):
-            pool = [t for t in big if int_len(t) > digits]
-        elif any("." in t[0] for t in big):
+        elif any(int_len(t) > digits for t in tokens):
+            pool = [t for t in tokens if int_len(t) > digits]
+        elif any("." in t[0] for t in tokens):
             # LCD meters often omit leading zeros, e.g. "35.77".
-            pool = [t for t in big if "." in t[0]]
+            pool = [t for t in tokens if "." in t[0]]
         else:
             # Last resort: a partially read window, e.g. 4 of 5 digits. It is
             # prefilled with low confidence and confirmed by the human.
-            tolerant = [t for t in big if max(1, digits - 2) <= int_len(t) <= digits + 1]
+            tolerant = [t for t in tokens if max(1, digits - 2) <= int_len(t) <= digits + 1]
             if not tolerant:
                 return None
             pool = tolerant
-        return max(pool, key=lambda t: t[1] * min(int_len(t), digits))
+        return max(pool, key=weight)
 
     def with_pattern(result, digits_count):
         """Mark unread positions with X, e.g. 43865X for a six-digit scale."""
@@ -391,7 +399,8 @@ def recognize(path: str | Path, digits: int = 6, dials: int = 1) -> dict:
         exact = int_len(token) == digits
         text, value = _split_reading(text, digits)
         min_len = 1 if "." in text else max(1, digits - 2)
-        if len(text.split(".")[0]) < min_len or score < 0.4:
+        # Inexact values need a higher score: better no prefill than a serial.
+        if len(text.split(".")[0]) < min_len or score < (0.4 if exact else 0.5):
             return None
         return {
             "value": value,
