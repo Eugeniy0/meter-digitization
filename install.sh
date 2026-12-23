@@ -7,7 +7,6 @@ set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/Eugeniy0/meter-digitization.git}"
 APP_DIR="${APP_DIR:-/opt/meter-digitization}"
-OPENCODE_MODEL="${OPENCODE_MODEL:-opencode/glm-5.3-flash-free}"
 
 say() { printf '\n[install] %s\n' "$1"; }
 warn() { printf '\n[install] ВНИМАНИЕ: %s\n' "$1" >&2; }
@@ -102,15 +101,27 @@ OPENCODE_BIN="$RUN_HOME/.opencode/bin/opencode"
 say "Запуск opencode в CLI с заданным промтом (ИИ-агент ТЗ)"
 # Агент проверяет и при необходимости исправляет три функциональных модуля:
 # 1) модуль выявления аномалий; 2) экспорт CSV/Excel; 3) справочник приборов в UI.
+# Разрешённые ТЗ free-модели: при ошибке или лимите пробуем следующую.
+OPENCODE_MODELS="${OPENCODE_MODELS:-opencode/glm-5.3-flash-free opencode/deepseek-v4.1-flash-free opencode/inkling-2-small-free}"
+AGENT_PROMPT="Проанализируй репозиторий $APP_DIR. Проверь модули app/anomalies.py, app/exports.py и app/devices.py + templates/devices.html. Если найдёшь ошибки, исправь их. Запусти '$PY -m pytest -q tests' и добейся, чтобы все тесты проходили. Ничего не удаляй без необходимости."
 AGENT_BEFORE="$(sudo -u "$RUN_USER" -H git -C "$APP_DIR" rev-parse HEAD)"
-set +e
-sudo -u "$RUN_USER" -H env PATH="$RUN_HOME/.opencode/bin:$PATH" \
-  "$OPENCODE_BIN" run --auto --model "$OPENCODE_MODEL" \
-  "Проанализируй репозиторий $APP_DIR. Проверь модули app/anomalies.py, app/exports.py и app/devices.py + templates/devices.html. Если найдёшь ошибки, исправь их. Запусти '$PY -m pytest -q tests' и добейся, чтобы все тесты проходили. Ничего не удаляй без необходимости."
-AGENT_STATUS=$?
-set -e
-if [ "$AGENT_STATUS" -ne 0 ]; then
-  warn "ИИ-агент завершился с кодом $AGENT_STATUS (частая причина — opencode не авторизован).
+AGENT_OK=0
+for MODEL in $OPENCODE_MODELS; do
+  say "Пробую модель $MODEL"
+  set +e
+  sudo -u "$RUN_USER" -H env PATH="$RUN_HOME/.opencode/bin:$PATH" \
+    "$OPENCODE_BIN" run --auto --model "$MODEL" "$AGENT_PROMPT"
+  AGENT_STATUS=$?
+  set -e
+  if [ "$AGENT_STATUS" -eq 0 ]; then
+    AGENT_OK=1
+    say "ИИ-агент выполнен моделью $MODEL"
+    break
+  fi
+  warn "Модель $MODEL завершилась с кодом $AGENT_STATUS, пробую следующую."
+done
+if [ "$AGENT_OK" -ne 1 ]; then
+  warn "Ни одна модель из списка не отработала (частая причина — opencode не авторизован).
 Установка продолжается. Авторизуйтесь ('opencode auth login') и запустите агента повторно при необходимости."
 fi
 say "Изменения, сделанные агентом"
