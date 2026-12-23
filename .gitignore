@@ -31,3 +31,6 @@ htmlcov/
 # Build artifacts
 build/
 dist/
+
+# Local backups
+*.bak

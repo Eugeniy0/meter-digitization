@@ -1,51 +1,9 @@
 {
-  "chat_msg_28b0d31d2001m3fqL4ogzuG0FD_1.jpg": {
-    "kind": "meter",
-    "digits": 8,
-    "dials": 1,
-    "value": 1465.0
-  },
-  "chat_msg_28b0d923b001939dKfAbkX4ebP_1.jpg": {
-    "kind": "meter",
-    "digits": 6,
-    "dials": 1,
-    "value": 10606.0
-  },
-  "chat_msg_28b0e11da001S4BgOB900Kf0Pe_1.jpg": {
-    "kind": "meter",
-    "digits": 8,
-    "dials": 1,
-    "value": 183376.0
-  },
-  "chat_msg_28b0e480e001C2ABFpWpfgsYnR_1.jpg": {
-    "kind": "meter",
-    "digits": 8,
-    "dials": 1,
-    "value": 107243.0
-  },
-  "chat_msg_28b0e7b9f001OwaORVXqwJAnFU_1.jpg": {
-    "kind": "meter",
-    "digits": 6,
-    "dials": 1,
-    "value": 8.0
-  },
   "chat_msg_28b0ea6c2001hqEaB0qiQ0Glxo_1.jpg": {
     "kind": "meter",
     "digits": 6,
     "dials": 1,
     "value": 100717.0
-  },
-  "chat_msg_28b0eccbd001oVsB5EmCD6xzIU_1.jpg": {
-    "kind": "meter",
-    "digits": 8,
-    "dials": 1,
-    "value": 125.0
-  },
-  "chat_msg_28b0f0dee001a9bS3OjQxeZZ3w_1.jpg": {
-    "kind": "meter",
-    "digits": 6,
-    "dials": 1,
-    "value": 439756.0
   },
   "chat_msg_28b0f5dd6001et2JFkM0RQbyMf_1.jpg": {
     "kind": "meter",
@@ -53,46 +11,10 @@
     "dials": 1,
     "value": 44883.0
   },
-  "chat_msg_28b0fc6c0001GnumImty1t5cb1_1.jpg": {
-    "kind": "meter",
-    "digits": 8,
-    "dials": 1,
-    "value": 2520902.0
-  },
-  "chat_msg_28b10114e001rtlo5dcO6kVJxk_1.jpg": {
-    "kind": "meter",
-    "digits": 8,
-    "dials": 1,
-    "value": 1071277.0
-  },
-  "chat_msg_28b106443001qua9nErzjAFcoT_1.jpg": {
-    "kind": "meter",
-    "digits": 6,
-    "dials": 1,
-    "value": 438653.0
-  },
   "chat_msg_28b109d4c001yZLe7JjBnLqNus_1.jpg": {
     "kind": "meter",
     "digits": 5,
     "dials": 1,
     "value": 40587.892
-  },
-  "chat_msg_28b10d163001TVShg2B9eovVFr_1.jpg": {
-    "kind": "meter",
-    "digits": 2,
-    "dials": 1,
-    "value": 35.77
-  },
-  "chat_msg_28b112ba3001Fr5fDQQpf0MSbt_1.jpg": {
-    "kind": "meter",
-    "digits": 4,
-    "dials": 1,
-    "value": 3412.09
-  },
-  "upload_20261219_192027_0.jpeg": {
-    "kind": "electricity",
-    "digits": 4,
-    "dials": 1,
-    "value": 3322.0
   }
 }
