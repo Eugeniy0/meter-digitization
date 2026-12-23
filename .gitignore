@@ -1,6 +1,33 @@
+# Python
 .venv/
-data/
 __pycache__/
-*.pyc
+*.py[cod]
+*.egg-info/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data
+data/
+instance/
+*.sqlite
+*.sqlite3
+*.db
+
+# Tests
 .pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
 *.log
+
+# IDE
+.idea/
+.vscode/
+
+# Build artifacts
+build/
+dist/

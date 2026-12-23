@@ -1,5 +1,6 @@
 """Populate demo data for the video demonstration (3 devices, history, anomaly)."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -8,6 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from werkzeug.security import generate_password_hash
 
 from app import _connect, init_db
+
+password = os.environ.get("DEMO_PASSWORD") or "demo123"
 
 init_db()
 con = _connect()
@@ -18,7 +21,7 @@ try:
     if user is None:
         cur = con.execute(
             "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'user')",
-            ("demo", generate_password_hash("demo123")),
+            ("demo", generate_password_hash(password)),
         )
         user_id = cur.lastrowid
     else:

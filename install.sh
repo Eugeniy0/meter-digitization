@@ -1,16 +1,49 @@
 #!/usr/bin/env bash
 # Автономная установка на чистую Debian 13.7 (2 ядра / 4 ГБ ОЗУ / 15 ГБ SSD).
-# Запуск: sudo REPO_URL=... bash install.sh
+# Запуск: sudo bash install.sh
+# Требование ТЗ: установщик сам скачивает зависимости и исходный код из
+# репозитория, ставит opencode и запускает его в CLI с заданным промтом.
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/Eugeniy0/meter-digitization.git}"
 APP_DIR="${APP_DIR:-/opt/meter-digitization}"
-RUN_USER="${SUDO_USER:-$USER}"
-RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
-PY="$APP_DIR/.venv/bin/python"
+OPENCODE_MODEL="${OPENCODE_MODEL:-opencode/glm-5.3-flash-free}"
 
 say() { printf '\n[install] %s\n' "$1"; }
+warn() { printf '\n[install] ВНИМАНИЕ: %s\n' "$1" >&2; }
+fail() { printf '\n[install] ОШИБКА: %s\n' "$1" >&2; exit 1; }
 
+# --- 1. Предварительные проверки -------------------------------------------
+if [ "$EUID" -eq 0 ] && [ -z "${SUDO_USER:-}" ]; then
+  fail "Запустите установщик через sudo от обычного пользователя: sudo bash install.sh"
+fi
+RUN_USER="${SUDO_USER:-${USER:-}}"
+[ -n "$RUN_USER" ] || fail "Не удалось определить пользователя установки."
+id "$RUN_USER" >/dev/null 2>&1 || fail "Пользователь установки не найден: $RUN_USER"
+RUN_GROUP="$(id -gn "$RUN_USER")"
+RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
+
+[ -f /etc/debian_version ] || fail "Поддерживается только Debian."
+command -v sudo >/dev/null 2>&1 || fail "Не найден sudo."
+command -v apt-get >/dev/null 2>&1 || fail "Не найден apt."
+command -v flock >/dev/null 2>&1 || fail "Не найден flock (пакет util-linux)."
+
+ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+case "$ARCH" in
+  amd64|arm64) : ;;
+  *) fail "Неподдерживаемая архитектура: $ARCH" ;;
+esac
+
+FREE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
+if [ "${FREE_KB:-0}" -lt 3000000 ]; then
+  fail "Недостаточно свободного места: нужно не менее 3 ГБ."
+fi
+
+# --- 2. Защита от параллельного запуска -------------------------------------
+exec 9>"/tmp/meter-digitization-install.lock"
+flock -n 9 || fail "Установка уже выполняется другим процессом."
+
+# --- 3. Системные зависимости ----------------------------------------------
 say "Обновление списков пакетов"
 sudo apt-get update -y
 
@@ -19,72 +52,120 @@ sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
   git curl ca-certificates python3 python3-venv python3-pip \
   tesseract-ocr libgl1 libglib2.0-0 build-essential
 
+# --- 4. Исходный код из репозитория -----------------------------------------
 say "Загрузка исходного кода из репозитория"
 if [ -d "$APP_DIR/.git" ]; then
-  git -C "$APP_DIR" pull --ff-only
+  CURRENT_URL="$(sudo -u "$RUN_USER" -H git -C "$APP_DIR" remote get-url origin)"
+  if [ "$CURRENT_URL" != "$REPO_URL" ]; then
+    fail "В $APP_DIR уже есть репозиторий с другим URL:
+  текущий: $CURRENT_URL
+  нужный:  $REPO_URL
+Удалите каталог или укажите правильный REPO_URL."
+  fi
+  if [ -n "$(sudo -u "$RUN_USER" -H git -C "$APP_DIR" status --porcelain)" ]; then
+    warn "В репозитории есть незакоммиченные изменения —'git pull' может не сработать."
+  fi
+  sudo -u "$RUN_USER" -H git -C "$APP_DIR" pull --ff-only
 else
   sudo mkdir -p "$APP_DIR"
-  sudo chown -R "$RUN_USER":"$RUN_USER" "$APP_DIR"
-  git clone "$REPO_URL" "$APP_DIR"
+  sudo chown -R "$RUN_USER:$RUN_GROUP" "$APP_DIR"
+  sudo -u "$RUN_USER" -H git clone "$REPO_URL" "$APP_DIR"
 fi
 cd "$APP_DIR"
+[ -f requirements.txt ] || fail "В репозитории нет requirements.txt."
 
+# --- 5. Виртуальное окружение и зависимости ---------------------------------
 say "Создание виртуального окружения и установка Python-зависимостей"
-python3 -m venv .venv
-"$PY" -m pip install --upgrade pip
-"$PY" -m pip install -r requirements.txt
-
-say "Создание администратора и демо-данных"
-"$PY" scripts/seed_admin.py
-"$PY" scripts/seed_demo.py
-
-# Скрипт может быть запущен через sudo: возвращаем владельцу проекта его файлы,
-# чтобы сервис мог писать в data/, а opencode мог редактировать код.
-sudo chown -R "$RUN_USER":"$RUN_USER" "$APP_DIR"
-
-say "Установка ИИ-агента opencode"
-sudo -u "$RUN_USER" -H bash -c 'curl -fsSL https://opencode.ai/install | bash'
-OPENCODE_BIN="$RUN_HOME/.opencode/bin/opencode"
-if [ ! -x "$OPENCODE_BIN" ]; then
-  echo "Ошибка: opencode не установлен в $OPENCODE_BIN" >&2
-  exit 1
+PY="$APP_DIR/.venv/bin/python"
+if [ ! -x "$PY" ]; then
+  sudo -u "$RUN_USER" -H python3 -m venv "$APP_DIR/.venv"
 fi
-"$OPENCODE_BIN" --version
+[ -x "$PY" ] || fail "Не удалось создать виртуальное окружение."
+sudo -u "$RUN_USER" -H "$PY" -m pip install --upgrade pip
+sudo -u "$RUN_USER" -H "$PY" -m pip install -r requirements.txt
+
+# --- 6. Администратор и демо-данные -----------------------------------------
+say "Создание администратора и демо-данных"
+ADMIN_PASSWORD="${ADMIN_PASSWORD:-$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-12)}"
+DEMO_PASSWORD="${DEMO_PASSWORD:-$(openssl rand -base64 12 | tr -d '/+=' | cut -c1-12)}"
+SEED_OUT="$(sudo -u "$RUN_USER" -H env ADMIN_PASSWORD="$ADMIN_PASSWORD" "$PY" scripts/seed_admin.py)"
+echo "$SEED_OUT"
+sudo -u "$RUN_USER" -H env DEMO_PASSWORD="$DEMO_PASSWORD" "$PY" scripts/seed_demo.py
+
+# --- 7. ИИ-агент opencode -----------------------------------------------------
+say "Установка ИИ-агента opencode"
+sudo -u "$RUN_USER" -H bash -c '
+  tmp="$(mktemp)"
+  curl -fsSL https://opencode.ai/install -o "$tmp" && bash "$tmp"
+  rm -f "$tmp"'
+OPENCODE_BIN="$RUN_HOME/.opencode/bin/opencode"
+[ -x "$OPENCODE_BIN" ] || fail "opencode не установлен в $OPENCODE_BIN"
 
 say "Запуск opencode в CLI с заданным промтом (ИИ-агент ТЗ)"
 # Агент проверяет и при необходимости исправляет три функциональных модуля:
 # 1) модуль выявления аномалий; 2) экспорт CSV/Excel; 3) справочник приборов в UI.
+AGENT_BEFORE="$(sudo -u "$RUN_USER" -H git -C "$APP_DIR" rev-parse HEAD)"
 set +e
 sudo -u "$RUN_USER" -H env PATH="$RUN_HOME/.opencode/bin:$PATH" \
-  "$OPENCODE_BIN" run --auto --model opencode/glm-5.3-flash-free \
+  "$OPENCODE_BIN" run --auto --model "$OPENCODE_MODEL" \
   "Проанализируй репозиторий $APP_DIR. Проверь модули app/anomalies.py, app/exports.py и app/devices.py + templates/devices.html. Если найдёшь ошибки, исправь их. Запусти '$PY -m pytest -q tests' и добейся, чтобы все тесты проходили. Ничего не удаляй без необходимости."
 AGENT_STATUS=$?
 set -e
 if [ "$AGENT_STATUS" -ne 0 ]; then
-  echo "Внимание: ИИ-агент завершился с кодом $AGENT_STATUS (частая причина — opencode не авторизован)."
-  echo "Установка продолжается. Авторизуйтесь ('opencode auth login') и запустите агента повторно при необходимости."
+  warn "ИИ-агент завершился с кодом $AGENT_STATUS (частая причина — opencode не авторизован).
+Установка продолжается. Авторизуйтесь ('opencode auth login') и запустите агента повторно при необходимости."
+fi
+say "Изменения, сделанные агентом"
+sudo -u "$RUN_USER" -H git -C "$APP_DIR" --no-pager diff --stat "$AGENT_BEFORE" || true
+say "Независимая проверка тестами (независимо от результата агента)"
+set +e
+sudo -u "$RUN_USER" -H "$PY" -m pytest -q "$APP_DIR/tests"
+TEST_STATUS=$?
+set -e
+[ "$TEST_STATUS" -eq 0 ] || warn "Тесты не прошли. Проверьте код до запуска сервиса."
+
+# --- 8. Секретный ключ и systemd --------------------------------------------
+say "Установка systemd-сервиса"
+SECRET_FILE="/etc/meter-digitization.env"
+if [ ! -s "$SECRET_FILE" ]; then
+  SECRET_KEY="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  printf 'SECRET_KEY=%s\n' "$SECRET_KEY" | sudo install -m 600 /dev/stdin "$SECRET_FILE"
 fi
 
-say "Установка systemd-сервиса"
-SECRET_KEY="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 sudo tee /etc/systemd/system/meter-digitization.service > /dev/null <<EOF
 [Unit]
 Description=Meter digitization web app
 After=network.target
+StartLimitIntervalSec=120
+StartLimitBurst=5
 
 [Service]
 Type=simple
 User=$RUN_USER
 WorkingDirectory=$APP_DIR
-Environment=SECRET_KEY=$SECRET_KEY
+EnvironmentFile=$SECRET_FILE
 ExecStart=$APP_DIR/.venv/bin/python run.py
-Restart=always
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
 
 [Install]
 WantedBy=multi-user.target
 EOF
 sudo systemctl daemon-reload
 sudo systemctl enable --now meter-digitization
+sleep 3
+if ! sudo systemctl is-active --quiet meter-digitization; then
+  sudo journalctl -u meter-digitization -n 50 --no-pager || true
+  fail "Сервис meter-digitization не запустился."
+fi
 
-say "Готово. Приложение доступно на http://<IP>:8080"
-say "Администратор: admin / admin123"
+# --- 9. Итог ----------------------------------------------------------------
+IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+say "Готово. Приложение доступно на http://${IP:-<IP>}:8080"
+say "Администратор: admin / $ADMIN_PASSWORD"
+say "Демо-пользователь: demo / $DEMO_PASSWORD"
+say "Пароли сгенерированы случайно. Сохраните их или задайте свои:
+  ADMIN_PASSWORD=... DEMO_PASSWORD=... sudo -E bash install.sh"
