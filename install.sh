@@ -106,10 +106,14 @@ OPENCODE_MODELS="${OPENCODE_MODELS:-opencode/glm-5.3-flash-free opencode/deepsee
 AGENT_PROMPT="Проанализируй репозиторий $APP_DIR. Проверь модули app/anomalies.py, app/exports.py и app/devices.py + templates/devices.html. Если найдёшь ошибки, исправь их. Запусти '$PY -m pytest -q tests' и добейся, чтобы все тесты проходили. Ничего не удаляй без необходимости."
 AGENT_BEFORE="$(sudo -u "$RUN_USER" -H git -C "$APP_DIR" rev-parse HEAD)"
 AGENT_OK=0
+AGENT_ENV=(PATH="$RUN_HOME/.opencode/bin:$PATH")
+if [ -n "${OPENCODE_API_KEY:-}" ]; then
+  AGENT_ENV+=(OPENCODE_API_KEY="$OPENCODE_API_KEY")
+fi
 for MODEL in $OPENCODE_MODELS; do
   say "Пробую модель $MODEL"
   set +e
-  sudo -u "$RUN_USER" -H env PATH="$RUN_HOME/.opencode/bin:$PATH" \
+  sudo -u "$RUN_USER" -H env "${AGENT_ENV[@]}" \
     "$OPENCODE_BIN" run --auto --model "$MODEL" "$AGENT_PROMPT"
   AGENT_STATUS=$?
   set -e
