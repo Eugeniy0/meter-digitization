@@ -1,6 +1,5 @@
 """Populate demo data for the video demonstration (3 devices, history, anomaly)."""
 
-import os
 import sys
 from pathlib import Path
 
@@ -10,7 +9,7 @@ from werkzeug.security import generate_password_hash
 
 from app import _connect, init_db
 
-password = os.environ.get("DEMO_PASSWORD") or "demo123"
+password = "demo123"
 
 init_db()
 con = _connect()
