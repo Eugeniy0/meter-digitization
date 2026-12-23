@@ -253,6 +253,25 @@ def test_anomaly_decrease():
     assert any(a["kind"] == "decrease" for a in result)
 
 
+def test_several_anomalies_for_one_reading_do_not_crash(client):
+    _login_and_device(client)
+    client.post(
+        "/devices/1/readings/new",
+        data={"value": "100", "reading_at": "2026-01-01T10:00"},
+        follow_redirects=True,
+    )
+    # +100% in 30 minutes triggers both growth_spike and interval_short.
+    response = client.post(
+        "/devices/1/readings/new",
+        data={"value": "200", "reading_at": "2026-01-01T10:30"},
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    page = client.get("/devices/1/history").data.decode("utf-8", "ignore")
+    assert "Резкий рост" in page
+    assert "короткий интервал" in page.lower()
+
+
 def test_anomaly_gap():
     result = detect_anomalies(
         {"value": 100, "reading_at": "2026-01-01T10:00"},

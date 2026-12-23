@@ -175,14 +175,24 @@ def recompute_device_anomalies(db, device_id: int) -> None:
             "DELETE FROM notifications WHERE reading_id = ? AND title = ?",
             (reading["id"], NOTIFICATION_TITLE),
         )
-        for anomaly in found:
+        if found:
+            # The schema stores one anomaly row per reading: merge them.
+            order = {"info": 0, "warning": 1, "danger": 2}
+            severity = max(found, key=lambda a: order.get(a["severity"], 0))["severity"]
+            kinds = sorted({a["kind"] for a in found})
+            message = "; ".join(dict.fromkeys(a["message"] for a in found))
             db.execute(
                 """INSERT INTO anomalies(reading_id, kind, severity, message)
                    VALUES (?, ?, ?, ?)""",
-                (reading["id"], anomaly["kind"], anomaly["severity"], anomaly["message"]),
+                (
+                    reading["id"],
+                    kinds[0] if len(kinds) == 1 else "combined",
+                    severity,
+                    message,
+                ),
             )
             db.execute(
                 "INSERT INTO notifications(reading_id, title, message) VALUES (?, ?, ?)",
-                (reading["id"], NOTIFICATION_TITLE, anomaly["message"]),
+                (reading["id"], NOTIFICATION_TITLE, message),
             )
         previous = reading
