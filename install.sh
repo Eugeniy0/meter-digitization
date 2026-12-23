@@ -113,7 +113,8 @@ fi
 for MODEL in $OPENCODE_MODELS; do
   say "Пробую модель $MODEL"
   set +e
-  sudo -u "$RUN_USER" -H env "${AGENT_ENV[@]}" \
+  # Не даём установке зависнуть, если модель/аккаунт недоступны.
+  timeout "${AGENT_TIMEOUT:-300}" sudo -u "$RUN_USER" -H env "${AGENT_ENV[@]}" \
     "$OPENCODE_BIN" run --auto --model "$MODEL" "$AGENT_PROMPT"
   AGENT_STATUS=$?
   set -e
