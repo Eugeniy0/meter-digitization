@@ -26,6 +26,10 @@
           <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
           <button class="link-button" type="submit">{{ 'Разблокировать' if u.is_blocked else 'Заблокировать' }}</button>
         </form>
+        <form method="post" action="{{ url_for('admin.delete_user', user_id=u.id) }}" class="inline confirm-form" data-confirm="Удалить пользователя {{ u.username }} и все его приборы и показания?">
+          <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+          <button class="link-button danger" type="submit">Удалить</button>
+        </form>
         <form method="post" action="{{ url_for('admin.reset_password', user_id=u.id) }}" class="inline">
           <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
           <input type="password" name="password" minlength="6" placeholder="новый пароль" required size="12">

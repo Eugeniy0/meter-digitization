@@ -253,6 +253,41 @@ def test_anomaly_decrease():
     assert any(a["kind"] == "decrease" for a in result)
 
 
+def test_login_locked_after_20_failures(client):
+    client.post("/register", data={"username": "victim", "password": "password1"})
+    for _ in range(20):
+        client.post("/login", data={"username": "victim", "password": "wrong-pass"})
+    response = client.post(
+        "/login", data={"username": "victim", "password": "password1"}, follow_redirects=True
+    )
+    assert "Слишком много неудачных попыток" in response.data.decode("utf-8", "ignore")
+
+
+def test_admin_can_delete_user(client):
+    client.post("/register", data={"username": "admin2", "password": "password2"})
+    client.post("/register", data={"username": "temp", "password": "password3"})
+    con_client = client
+    con_client.post("/login", data={"username": "temp", "password": "password3"})
+    # make "temp" an admin? no: log in as admin2? admin2 is a normal user.
+    # Use the app DB directly to find temp's id and promote admin2 to admin.
+    import app as package
+
+    con = package._connect()
+    con.execute("UPDATE users SET role = 'admin' WHERE username = 'admin2'")
+    temp_id = con.execute("SELECT id FROM users WHERE username = 'temp'").fetchone()["id"]
+    con.commit()
+    con.close()
+
+    client.post("/logout")
+    client.post("/login", data={"username": "admin2", "password": "password2"})
+    response = client.post(f"/admin/users/{temp_id}/delete", follow_redirects=True)
+    assert "удалён" in response.data.decode("utf-8", "ignore")
+    con = package._connect()
+    left = con.execute("SELECT COUNT(*) FROM users WHERE username = 'temp'").fetchone()[0]
+    con.close()
+    assert left == 0
+
+
 def test_several_anomalies_for_one_reading_do_not_crash(client):
     _login_and_device(client)
     client.post(

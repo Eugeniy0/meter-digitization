@@ -57,6 +57,22 @@ def toggle_block(user_id: int):
     return redirect(url_for("admin.users"))
 
 
+@bp.route("/users/<int:user_id>/delete", methods=["POST"])
+@admin_required
+def delete_user(user_id: int):
+    if user_id == current_user()["id"]:
+        flash("Нельзя удалить себя.", "error")
+        return redirect(url_for("admin.users"))
+    db = get_db()
+    row = db.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+    if row is None:
+        abort(404)
+    db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    db.commit()
+    flash(f"Пользователь {row['username']} удалён вместе с его приборами.", "success")
+    return redirect(url_for("admin.users"))
+
+
 @bp.route("/users/<int:user_id>/reset-password", methods=["POST"])
 @admin_required
 def reset_password(user_id: int):

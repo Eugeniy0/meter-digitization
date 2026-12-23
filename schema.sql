@@ -57,6 +57,12 @@ INSERT OR IGNORE INTO settings(key, value) VALUES
     ('min_interval_hours', '1'),
     ('max_interval_days', '120');
 
+CREATE TABLE IF NOT EXISTS login_attempts (
+    identifier TEXT PRIMARY KEY,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    locked_until TEXT
+);
+
 CREATE TABLE IF NOT EXISTS notifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     reading_id INTEGER NOT NULL REFERENCES readings(id) ON DELETE CASCADE,
