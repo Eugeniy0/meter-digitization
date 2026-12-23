@@ -98,7 +98,7 @@ def detect_anomalies(
                 "kind": "decrease",
                 "severity": "danger",
                 "message": (
-                    f"Показание уменьшилось: {prev_value:g} → {value:g}. "
+                    f"Показание уменьшилось: {prev_value:.10g} → {value:.10g}. "
                     "Проверьте правильность ввода."
                 ),
             }

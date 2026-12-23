@@ -29,8 +29,8 @@
     {% for r in readings %}
       <tr>
         <td>{{ r.reading_at }}</td>
-        <td><strong>{{ '%g'|format(r.value) }}</strong></td>
-        <td>{{ '%g'|format(r.original_value) if r.original_value is not none else '—' }}</td>
+        <td><strong>{{ '%.10g'|format(r.value) }}</strong></td>
+        <td>{{ '%.10g'|format(r.original_value) if r.original_value is not none else '—' }}</td>
         <td>{{ 'да' if r.manually_edited else 'нет' }}</td>
         <td>
           {% if r.anomaly_message %}
@@ -41,7 +41,7 @@
         <td>
           <form method="post" action="{{ url_for('dashboard.correct_reading', device_id=device.id, reading_id=r.id) }}" class="inline correction-form">
             <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
-            <input type="number" step="any" min="0" name="value" value="{{ '%g'|format(r.value) }}" required>
+            <input type="number" step="any" min="0" name="value" value="{{ '%.10g'|format(r.value) }}" required>
             <button class="link-button" type="submit">Исправить</button>
           </form>
         </td>

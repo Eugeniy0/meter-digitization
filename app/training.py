@@ -90,7 +90,7 @@ def upload():
         saved += 1
     _save_labels(labels)
     if saved:
-        flash(f"Сохранено фото: {saved}. Значение {number:g} привязано к ним.", "success")
+        flash(f"Сохранено фото: {saved}. Значение {number:.10g} привязано к ним.", "success")
     else:
         flash("Ни один файл не принят (нужны JPG, PNG или WEBP).", "error")
     return redirect(url_for("training.index"))
