@@ -63,7 +63,7 @@
         <a href="{{ url_for('dashboard.batch_readings', device_id=d.id) }}">Пакетно</a>
         <a href="{{ url_for('dashboard.history', device_id=d.id) }}">История</a>
         <a href="{{ url_for('devices.edit_device', device_id=d.id) }}">Изменить</a>
-        <form method="post" action="{{ url_for('devices.delete_device', device_id=d.id) }}" class="inline" onsubmit="return confirm('Удалить прибор и всю историю?')">
+        <form method="post" action="{{ url_for('devices.delete_device', device_id=d.id) }}" class="inline confirm-form" data-confirm="Удалить прибор и всю историю?">
           <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
           <button class="link-button danger">Удалить</button>
         </form>

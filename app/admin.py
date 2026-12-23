@@ -92,8 +92,13 @@ def settings():
                         raise ValueError("Пороги должны быть положительными")
                     value = str(number)
                 db.execute("UPDATE settings SET value = ? WHERE key = ?", (value, key))
+            # Thresholds changed: rebuild stored anomalies for every device.
+            from .anomalies import recompute_device_anomalies
+
+            for row in db.execute("SELECT id FROM devices").fetchall():
+                recompute_device_anomalies(db, row["id"])
             db.commit()
-            flash("Настройки сохранены.", "success")
+            flash("Настройки сохранены, аномалии пересчитаны.", "success")
         except ValueError as exc:
             db.rollback()
             flash(f"Ошибка настроек: {exc}", "error")

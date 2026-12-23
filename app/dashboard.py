@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from pathlib import Path
 
@@ -94,8 +95,8 @@ def new_reading(device_id: int):
             )
         try:
             value = float(raw_value)
-            if value < 0:
-                raise ValueError("Значение не может быть отрицательным")
+            if not math.isfinite(value) or value < 0:
+                raise ValueError("Значение должно быть конечным неотрицательным числом")
             reading_at = _parse_date(request.form.get("reading_at", ""))
         except ValueError as exc:
             flash(str(exc) or "Введите числовое значение", "error")
@@ -212,6 +213,8 @@ def batch_readings(device_id: int):
                     continue
                 try:
                     value = float(raw)
+                    if not math.isfinite(value) or value < 0:
+                        raise ValueError
                     reading_at = _parse_date(request.form.get(f"date_{i}", ""))
                 except ValueError:
                     skipped += 1
@@ -287,7 +290,7 @@ def correct_reading(device_id: int, reading_id: int):
         abort(404)
     try:
         value = float(request.form.get("value", "").replace(",", "."))
-        if value < 0:
+        if not math.isfinite(value) or value < 0:
             raise ValueError
     except ValueError:
         flash("Некорректное значение.", "error")

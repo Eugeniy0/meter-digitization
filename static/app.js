@@ -1,6 +1,16 @@
 "use strict";
 
 document.addEventListener("DOMContentLoaded", () => {
+  // --- Small form helpers (kept out of inline handlers for CSP) ---
+  document.querySelectorAll("select.auto-submit").forEach(select => {
+    select.addEventListener("change", () => select.form.submit());
+  });
+  document.querySelectorAll("form.confirm-form").forEach(form => {
+    form.addEventListener("submit", event => {
+      if (!confirm(form.dataset.confirm || "Продолжить?")) event.preventDefault();
+    });
+  });
+
   // --- Consumption chart (history page) ---
   const chart = document.getElementById("chart");
   if (chart) {

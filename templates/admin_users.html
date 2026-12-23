@@ -13,7 +13,7 @@
       <td>
         <form method="post" action="{{ url_for('admin.change_role', user_id=u.id) }}" class="inline">
           <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
-          <select name="role" onchange="this.form.submit()">
+          <select name="role" class="auto-submit">
             <option value="user" {% if u.role == 'user' %}selected{% endif %}>Пользователь</option>
             <option value="admin" {% if u.role == 'admin' %}selected{% endif %}>Администратор</option>
           </select>

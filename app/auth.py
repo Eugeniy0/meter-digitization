@@ -59,8 +59,12 @@ def login():
             session.clear()
             session["user_id"] = user["id"]
             flash(f"Здравствуйте, {user['username']}!", "success")
+            from urllib.parse import urlsplit
+
             target = request.args.get("next") or url_for("dashboard.index")
-            if not target.startswith("/"):
+            parts = urlsplit(target)
+            # Only local paths: reject //evil.example and absolute URLs.
+            if parts.scheme or parts.netloc or not parts.path.startswith("/"):
                 target = url_for("dashboard.index")
             return redirect(target)
     return render_template("login.html")

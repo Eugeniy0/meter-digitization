@@ -75,6 +75,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__, template_folder="../templates", static_folder="../static")
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "olympiad-dev-secret-key"),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
         MAX_CONTENT_LENGTH=25 * 1024 * 1024,
         DATABASE=DB_PATH,
         UPLOAD_DIR=UPLOAD_DIR,
@@ -107,6 +109,22 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     for module in (auth, dashboard, devices, api, exports, admin, training):
         app.register_blueprint(module.bp)
+
+    @app.after_request
+    def _security_headers(response):
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+            "style-src 'self' 'unsafe-inline'; script-src 'self'",
+        )
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000"
+            )
+        return response
 
     @app.errorhandler(413)
     def too_large(_error):
