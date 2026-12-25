@@ -138,7 +138,7 @@ def new_reading(device_id: int):
             ),
         )
         reading_id = cursor.lastrowid
-        recompute_device_anomalies(db, device_id)
+        recompute_device_anomalies(db, device_id, notify=True)
         found = db.execute(
             "SELECT COUNT(*) FROM anomalies WHERE reading_id = ?", (reading_id,)
         ).fetchone()[0]
@@ -241,7 +241,7 @@ def batch_readings(device_id: int):
                     ),
                 )
                 saved += 1
-            recompute_device_anomalies(db, device_id)
+            recompute_device_anomalies(db, device_id, notify=True)
             db.commit()
             message = f"Сохранено показаний: {saved}."
             if skipped:
@@ -303,7 +303,7 @@ def correct_reading(device_id: int, reading_id: int):
            WHERE id = ?""",
         (value, original, reading_id),
     )
-    recompute_device_anomalies(db, device_id)
+    recompute_device_anomalies(db, device_id, notify=True)
     db.commit()
     flash("Показание скорректировано; исходное значение сохранено.", "success")
     return redirect(url_for("dashboard.history", device_id=device_id))

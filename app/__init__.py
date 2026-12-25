@@ -41,6 +41,10 @@ def init_db() -> None:
     con = _connect()
     try:
         con.executescript(schema)
+        # Lightweight migration for databases created before the email column.
+        user_columns = {row[1] for row in con.execute("PRAGMA table_info(users)")}
+        if "email" not in user_columns:
+            con.execute("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''")
         con.commit()
     finally:
         con.close()

@@ -50,6 +50,17 @@ document.addEventListener("DOMContentLoaded", () => {
   const recognizeStatus = document.getElementById("recognize-status");
   const recognizeUrl = form.dataset.recognizeUrl;
 
+  // Browsers only allow getUserMedia in a secure context (HTTPS or localhost).
+  const cameraBlocked = !window.isSecureContext
+    && !["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+  if (cameraBlocked && openBtn) {
+    openBtn.disabled = true;
+    if (cameraStatus) {
+      cameraStatus.textContent =
+        "Камера недоступна по HTTP с другого адреса. Откройте сайт по HTTPS (порт 8443) или на localhost.";
+    }
+  }
+
   const setRecognizeStatus = (message, kind) => {
     if (!recognizeStatus) return;
     recognizeStatus.textContent = message;
@@ -140,6 +151,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (openBtn) {
     openBtn.addEventListener("click", async () => {
+      if (cameraBlocked) return;
       if (cameraMode) {
         canvas.width = video.videoWidth;
         canvas.height = video.videoHeight;

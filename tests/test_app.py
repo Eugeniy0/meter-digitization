@@ -373,3 +373,181 @@ def test_admin_settings_reject_non_finite(tmp_path, monkeypatch):
     ).fetchone()["value"]
     con.close()
     assert stored != "nan"
+
+
+def test_mailer_validation_and_sending(monkeypatch):
+    from app import mailer
+
+    assert mailer.valid_email("user@example.ru")
+    assert not mailer.valid_email("bad@")
+    assert mailer.split_recipients("a@example.ru, b@example.ru; a@example.ru") == [
+        "a@example.ru",
+        "b@example.ru",
+    ]
+    assert mailer.invalid_recipients("ok@example.ru, broken") == ["broken"]
+
+    calls = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            calls["connect"] = (host, port, timeout)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def starttls(self, context=None):
+            calls["starttls"] = True
+
+        def ehlo(self):
+            return None
+
+        def login(self, user, password):
+            calls["login"] = (user, password)
+
+        def send_message(self, message, from_addr=None, to_addrs=None):
+            calls["from"] = from_addr
+            calls["to"] = list(to_addrs)
+            calls["subject"] = message["Subject"]
+
+        def quit(self):
+            calls["quit"] = True
+
+    monkeypatch.setattr(mailer.smtplib, "SMTP", FakeSMTP)
+    config = {
+        "host": "smtp.example.ru",
+        "port": 587,
+        "security": "starttls",
+        "user": "bot@example.ru",
+        "password": "secret",
+        "sender": "",
+    }
+    ok, message = mailer.send_email(config, ["owner@example.ru"], "Тема", "Текст")
+    assert ok, message
+    assert calls["connect"] == ("smtp.example.ru", 587, 10)
+    assert calls["starttls"] is True
+    assert calls["login"] == ("bot@example.ru", "secret")
+    assert calls["to"] == ["owner@example.ru"]
+    assert calls["from"] == "bot@example.ru"
+
+
+def test_registration_email_and_admin_mail_settings(client, monkeypatch):
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+    import app.admin as admin_module
+
+    assert client.post(
+        "/register",
+        data={"username": "worker2", "password": "password2", "email": "worker2@example.ru"},
+    ).status_code == 302
+    con = package._connect()
+    email = con.execute(
+        "SELECT email FROM users WHERE username = 'worker2'"
+    ).fetchone()["email"]
+    con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss2", generate_password_hash("password1")),
+    )
+    con.commit()
+    con.close()
+    assert email == "worker2@example.ru"
+
+    client.post("/login", data={"username": "boss2", "password": "password1"})
+    response = client.post(
+        "/admin/settings",
+        data={
+            "growth_percent": "30",
+            "min_interval_hours": "1",
+            "max_interval_days": "120",
+            "smtp_host": "smtp.example.ru",
+            "smtp_port": "587",
+            "smtp_security": "starttls",
+            "smtp_user": "bot@example.ru",
+            "smtp_password": "secret",
+            "smtp_from": "",
+            "alert_recipients": "admin@example.ru, bad-address",
+        },
+        follow_redirects=True,
+    )
+    assert "Некорректный e-mail" in response.data.decode("utf-8", "ignore")
+
+    response = client.post(
+        "/admin/settings",
+        data={
+            "growth_percent": "30",
+            "min_interval_hours": "1",
+            "max_interval_days": "120",
+            "smtp_host": "smtp.example.ru",
+            "smtp_port": "587",
+            "smtp_security": "starttls",
+            "smtp_user": "bot@example.ru",
+            "smtp_password": "secret",
+            "smtp_from": "",
+            "alert_recipients": "admin@example.ru",
+        },
+        follow_redirects=True,
+    )
+    assert "Настройки сохранены" in response.data.decode("utf-8", "ignore")
+
+    sent = {}
+
+    def fake_send(config, recipients, subject, body, timeout=10):
+        sent["recipients"] = list(recipients)
+        sent["subject"] = subject
+        sent["host"] = config["host"]
+        return True, "Письмо отправлено"
+
+    monkeypatch.setattr(admin_module, "send_email", fake_send)
+    test_response = client.post("/admin/email/test", follow_redirects=True)
+    assert "Письмо отправлено" in test_response.data.decode("utf-8", "ignore")
+    assert sent["recipients"] == ["admin@example.ru"]
+    assert sent["host"] == "smtp.example.ru"
+
+    page = client.get("/admin/settings").data.decode("utf-8", "ignore")
+    assert "пароль сохранён" in page
+    assert "secret" not in page
+
+
+def test_anomaly_email_goes_to_owner_and_admin_recipients(client, monkeypatch):
+    import app as package
+    from app import mailer
+
+    client.post(
+        "/register",
+        data={"username": "owner1", "password": "password1", "email": "owner1@example.ru"},
+    )
+    client.post("/login", data={"username": "owner1", "password": "password1"})
+    client.post(
+        "/devices/new",
+        data={"kind": "water", "serial": "W-1", "location": "Кухня", "digits": "6", "dials": "1"},
+    )
+    con = package._connect()
+    con.execute("UPDATE settings SET value = 'smtp.example.ru' WHERE key = 'smtp_host'")
+    con.execute(
+        "UPDATE settings SET value = 'admin@example.ru' WHERE key = 'alert_recipients'"
+    )
+    con.commit()
+
+    captured = {}
+
+    def fake_send(config, recipients, subject, body, timeout=10):
+        captured["recipients"] = list(recipients)
+        captured["subject"] = subject
+        captured["body"] = body
+        return True, "ok"
+
+    monkeypatch.setattr(mailer, "send_email", fake_send)
+    ok, _ = mailer.notify_anomaly(
+        con,
+        1,
+        [{"reading_at": "2026-01-02T10:00", "value": 200, "message": "Резкий рост"}],
+        background=False,
+    )
+    con.close()
+    assert ok
+    assert captured["recipients"] == ["owner1@example.ru", "admin@example.ru"]
+    assert "W-1" in captured["subject"]
+    assert "Резкий рост" in captured["body"]

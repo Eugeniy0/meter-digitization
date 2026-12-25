@@ -1,8 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Настройки аномалий{% endblock %}
+{% block title %}Настройки{% endblock %}
 {% block content %}
-<div class="page-head"><h1>Пороги выявления аномалий</h1></div>
+<div class="page-head"><h1>Пороги аномалий и почта</h1></div>
+
 <section class="card auth-card wide">
+  <h2>Пороги выявления аномалий</h2>
   <form method="post">
     <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
     <label>Допустимый рост потребления, %
@@ -14,7 +16,49 @@
     <label>Максимальный интервал между снятиями, дней
       <input type="number" step="1" min="1" name="max_interval_days" value="{{ settings.max_interval_days }}" required>
     </label>
-    <button type="submit" class="primary">Сохранить</button>
+
+    <h2>Отправка уведомлений об аномалиях на e-mail</h2>
+    <p class="hint">Письма уходят владельцу прибора (если у него указан e-mail) и всем адресам из списка ниже.
+      Оставьте поля пустыми, чтобы отключить почту.</p>
+    <label>SMTP-сервер
+      <input type="text" name="smtp_host" value="{{ settings.get('smtp_host', '') }}" placeholder="smtp.yandex.ru">
+    </label>
+    <label>Порт
+      <input type="number" name="smtp_port" min="1" max="65535" value="{{ settings.get('smtp_port', '587') }}" required>
+    </label>
+    <label>Шифрование
+      <select name="smtp_security">
+        <option value="starttls" {% if settings.get('smtp_security', 'starttls') == 'starttls' %}selected{% endif %}>STARTTLS (порт 587)</option>
+        <option value="ssl" {% if settings.get('smtp_security') == 'ssl' %}selected{% endif %}>SSL/TLS (порт 465)</option>
+        <option value="none" {% if settings.get('smtp_security') == 'none' %}selected{% endif %}>Без шифрования</option>
+      </select>
+    </label>
+    <label>Логин SMTP
+      <input type="text" name="smtp_user" value="{{ settings.get('smtp_user', '') }}" autocomplete="off">
+    </label>
+    <label>Пароль SMTP
+      <input type="password" name="smtp_password" value="" autocomplete="new-password"
+             placeholder="{{ 'пароль сохранён — оставьте пустым, чтобы не менять' if smtp_password_set else 'не задан' }}">
+    </label>
+    {% if smtp_password_set %}
+      <label class="checkbox"><input type="checkbox" name="smtp_password_clear" value="1"> Очистить сохранённый пароль</label>
+    {% endif %}
+    <label>Отправитель (From)
+      <input type="text" name="smtp_from" value="{{ settings.get('smtp_from', '') }}" placeholder="Счётчики.online &lt;meter@example.ru&gt;">
+    </label>
+    <label>Получатели копий (через запятую)
+      <input type="text" name="alert_recipients" value="{{ settings.get('alert_recipients', '') }}" placeholder="admin@example.ru">
+    </label>
+    <button type="submit" class="primary">Сохранить настройки</button>
+  </form>
+</section>
+
+<section class="card auth-card wide">
+  <h2>Проверка почты</h2>
+  <p class="hint">Тестовое письмо отправляется на адреса из поля «Получатели копий» с уже сохранёнными настройками SMTP.</p>
+  <form method="post" action="{{ url_for('admin.email_test') }}">
+    <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
+    <button type="submit" class="secondary">Отправить тестовое письмо</button>
   </form>
 </section>
 {% endblock %}

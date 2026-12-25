@@ -153,14 +153,23 @@ def detect_anomalies(
 NOTIFICATION_TITLE = "Обнаружена аномалия"
 
 
-def recompute_device_anomalies(db, device_id: int) -> None:
+def recompute_device_anomalies(db, device_id: int, notify: bool = False) -> list[dict]:
     """Recompute stored anomalies and notifications for a whole device.
 
     Anomalies are derived data: after a reading is added or corrected they are
-    rebuilt from the ordered history so no stale badges remain.
+    rebuilt from the ordered history so no stale badges remain. Returns newly
+    added or changed anomaly events; when ``notify`` is true they are emailed.
     """
     settings = {
         row["key"]: row["value"] for row in db.execute("SELECT key, value FROM settings")
+    }
+    old_anomalies = {
+        row["reading_id"]: (row["kind"], row["message"])
+        for row in db.execute(
+            """SELECT a.reading_id, a.kind, a.message FROM anomalies a
+               JOIN readings r ON r.id = a.reading_id WHERE r.device_id = ?""",
+            (device_id,),
+        )
     }
     readings = db.execute(
         """SELECT id, value, reading_at FROM readings
@@ -168,6 +177,7 @@ def recompute_device_anomalies(db, device_id: int) -> None:
         (device_id,),
     ).fetchall()
     previous = None
+    new_events: list[dict] = []
     for reading in readings:
         found = detect_anomalies(previous, reading, settings)
         db.execute("DELETE FROM anomalies WHERE reading_id = ?", (reading["id"],))
@@ -180,19 +190,29 @@ def recompute_device_anomalies(db, device_id: int) -> None:
             order = {"info": 0, "warning": 1, "danger": 2}
             severity = max(found, key=lambda a: order.get(a["severity"], 0))["severity"]
             kinds = sorted({a["kind"] for a in found})
+            kind = kinds[0] if len(kinds) == 1 else "combined"
             message = "; ".join(dict.fromkeys(a["message"] for a in found))
             db.execute(
                 """INSERT INTO anomalies(reading_id, kind, severity, message)
                    VALUES (?, ?, ?, ?)""",
-                (
-                    reading["id"],
-                    kinds[0] if len(kinds) == 1 else "combined",
-                    severity,
-                    message,
-                ),
+                (reading["id"], kind, severity, message),
             )
             db.execute(
                 "INSERT INTO notifications(reading_id, title, message) VALUES (?, ?, ?)",
                 (reading["id"], NOTIFICATION_TITLE, message),
             )
+            if old_anomalies.get(reading["id"]) != (kind, message):
+                new_events.append(
+                    {
+                        "reading_at": reading["reading_at"],
+                        "value": reading["value"],
+                        "message": message,
+                        "kind": kind,
+                    }
+                )
         previous = reading
+    if notify and new_events:
+        from .mailer import notify_anomaly
+
+        notify_anomaly(db, device_id, new_events)
+    return new_events

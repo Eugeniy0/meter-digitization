@@ -10,6 +10,12 @@ from flask import Blueprint, Response, abort, flash, redirect, render_template, 
 from werkzeug.security import generate_password_hash
 
 from . import get_db
+from .mailer import (
+    get_settings as get_mail_settings,
+    invalid_recipients,
+    send_email,
+    split_recipients,
+)
 from .security import admin_required, current_user
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
@@ -102,12 +108,48 @@ def settings():
             "max_interval_days": request.form.get("max_interval_days", "120"),
         }
         try:
+            validated: dict[str, str] = {}
             for key, value in values.items():
-                if key in ("growth_percent", "min_interval_hours", "max_interval_days"):
-                    number = float(value.replace(",", "."))
-                    if not math.isfinite(number) or number <= 0:
-                        raise ValueError("Пороги должны быть конечными положительными числами")
-                    value = str(number)
+                number = float(value.replace(",", "."))
+                if not math.isfinite(number) or number <= 0:
+                    raise ValueError("Пороги должны быть конечными положительными числами")
+                validated[key] = str(number)
+
+            mail_updates: dict[str, str] = {}
+            if "smtp_host" in request.form:
+                host = request.form.get("smtp_host", "").strip()
+                port_raw = request.form.get("smtp_port", "587").strip() or "587"
+                try:
+                    port = int(port_raw)
+                except ValueError as exc:
+                    raise ValueError("Порт SMTP должен быть числом") from exc
+                if not (1 <= port <= 65535):
+                    raise ValueError("Порт SMTP должен быть в диапазоне 1–65535")
+                security = request.form.get("smtp_security", "starttls")
+                if security not in ("starttls", "ssl", "none"):
+                    raise ValueError("Некорректный тип шифрования SMTP")
+                recipients_raw = request.form.get("alert_recipients", "").strip()
+                bad = invalid_recipients(recipients_raw)
+                if bad:
+                    raise ValueError("Некорректный e-mail получателя: " + ", ".join(bad))
+                sender = request.form.get("smtp_from", "").strip()
+                if sender and not split_recipients(sender):
+                    raise ValueError("Некорректный e-mail отправителя")
+                mail_updates = {
+                    "smtp_host": host,
+                    "smtp_port": str(port),
+                    "smtp_security": security,
+                    "smtp_user": request.form.get("smtp_user", "").strip(),
+                    "smtp_from": sender,
+                    "alert_recipients": ", ".join(split_recipients(recipients_raw)),
+                }
+                password = request.form.get("smtp_password", "")
+                if password:
+                    mail_updates["smtp_password"] = password
+                if request.form.get("smtp_password_clear"):
+                    mail_updates["smtp_password"] = ""
+
+            for key, value in {**validated, **mail_updates}.items():
                 db.execute("UPDATE settings SET value = ? WHERE key = ?", (value, key))
             # Thresholds changed: rebuild stored anomalies for every device.
             from .anomalies import recompute_device_anomalies
@@ -120,7 +162,36 @@ def settings():
             db.rollback()
             flash(f"Ошибка настроек: {exc}", "error")
     rows = db.execute("SELECT key, value FROM settings ORDER BY key").fetchall()
-    return render_template("admin_settings.html", settings={r["key"]: r["value"] for r in rows})
+    settings_map = {r["key"]: r["value"] for r in rows}
+    password_set = bool(settings_map.get("smtp_password"))
+    if "smtp_password" in settings_map:
+        settings_map["smtp_password"] = ""
+    return render_template(
+        "admin_settings.html",
+        settings=settings_map,
+        smtp_password_set=password_set,
+    )
+
+
+@bp.route("/email/test", methods=["POST"])
+@admin_required
+def email_test():
+    config = get_mail_settings(get_db())
+    if not config["host"]:
+        flash("Сначала сохраните настройки SMTP.", "error")
+        return redirect(url_for("admin.settings"))
+    if not config["recipients"]:
+        flash("Укажите хотя бы одного получателя писем.", "error")
+        return redirect(url_for("admin.settings"))
+    ok, message = send_email(
+        config,
+        config["recipients"],
+        "Тестовое письмо — Счётчики.online",
+        "Это тестовое письмо от приложения «Оцифровка показаний аналоговых счётчиков».\n"
+        "Если вы его получили, отправка уведомлений об аномалиях настроена верно.",
+    )
+    flash(message, "success" if ok else "error")
+    return redirect(url_for("admin.settings"))
 
 
 @bp.route("/report")

@@ -7,6 +7,9 @@
     <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">
     <label>Логин<input name="username" required minlength="3" autocomplete="username"></label>
     <label>Пароль<input type="password" name="password" required minlength="6" autocomplete="new-password"></label>
+    <label>E-mail <span class="hint">(необязательно, для уведомлений об аномалиях)</span>
+      <input type="email" name="email" autocomplete="email" placeholder="you@example.ru">
+    </label>
     <button type="submit" class="primary">Зарегистрироваться</button>
   </form>
   <p>Уже есть аккаунт? <a href="{{ url_for('auth.login') }}">Войти</a></p>

@@ -18,9 +18,16 @@ def register():
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
+        email = request.form.get("email", "").strip()
         if len(username) < 3 or len(password) < 6:
             flash("Логин — от 3 символов, пароль — от 6.", "error")
             return render_template("register.html")
+        if email:
+            from .mailer import valid_email
+
+            if not valid_email(email):
+                flash("Укажите корректный e-mail или оставьте поле пустым.", "error")
+                return render_template("register.html")
         db = get_db()
         exists = db.execute(
             "SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (username,)
@@ -29,8 +36,8 @@ def register():
             flash("Такой логин уже занят.", "error")
             return render_template("register.html")
         db.execute(
-            "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'user')",
-            (username, generate_password_hash(password)),
+            "INSERT INTO users(username, password_hash, email, role) VALUES (?, ?, ?, 'user')",
+            (username, generate_password_hash(password), email),
         )
         db.commit()
         flash("Регистрация выполнена. Войдите в систему.", "success")

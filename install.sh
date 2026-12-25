@@ -48,7 +48,7 @@ sudo apt-get update -y
 
 say "Установка системных зависимостей"
 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y \
-  git curl ca-certificates python3 python3-venv python3-pip \
+  git curl ca-certificates openssl python3 python3-venv python3-pip \
   tesseract-ocr libgl1 libglib2.0-0 build-essential
 
 # --- 4. Исходный код из репозитория -----------------------------------------
@@ -139,13 +139,31 @@ TEST_STATUS=$?
 set -e
 [ "$TEST_STATUS" -eq 0 ] || warn "Тесты не прошли. Проверьте код до запуска сервиса."
 
-# --- 8. Секретный ключ и systemd --------------------------------------------
+# --- 8. Секретный ключ, HTTPS-сертификат и systemd --------------------------
 say "Установка systemd-сервиса"
 SECRET_FILE="/etc/meter-digitization.env"
 if [ ! -s "$SECRET_FILE" ]; then
   SECRET_KEY="$(openssl rand -hex 32 2>/dev/null || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
   printf 'SECRET_KEY=%s\n' "$SECRET_KEY" | sudo install -m 600 /dev/stdin "$SECRET_FILE"
 fi
+
+TLS_DIR="/etc/meter-digitization-tls"
+if [ ! -s "$TLS_DIR/cert.pem" ] || [ ! -s "$TLS_DIR/key.pem" ]; then
+  say "Генерация самоподписанного сертификата для HTTPS (камера на телефоне)"
+  IP_TLS="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  HOST_TLS="$(hostname)"
+  sudo mkdir -p "$TLS_DIR"
+  SAN="DNS:localhost,DNS:${HOST_TLS},IP:127.0.0.1"
+  if [ -n "$IP_TLS" ]; then
+    SAN="${SAN},IP:${IP_TLS}"
+  fi
+  sudo openssl req -x509 -nodes -newkey rsa:2048 -days 3650 \
+    -keyout "$TLS_DIR/key.pem" -out "$TLS_DIR/cert.pem" \
+    -subj "/CN=meter-digitization" -addext "subjectAltName=${SAN}" >/dev/null 2>&1
+fi
+sudo chown -R "$RUN_USER:$RUN_GROUP" "$TLS_DIR"
+sudo chmod 700 "$TLS_DIR"
+sudo chmod 600 "$TLS_DIR/key.pem"
 
 sudo tee /etc/systemd/system/meter-digitization.service > /dev/null <<EOF
 [Unit]
@@ -159,6 +177,9 @@ Type=simple
 User=$RUN_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$SECRET_FILE
+Environment=SSL_CERT=$TLS_DIR/cert.pem
+Environment=SSL_KEY=$TLS_DIR/key.pem
+Environment=HTTPS_PORT=8443
 ExecStart=$APP_DIR/.venv/bin/python run.py
 Restart=on-failure
 RestartSec=5
@@ -180,6 +201,7 @@ fi
 # --- 9. Итог ----------------------------------------------------------------
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Готово. Приложение доступно на http://${IP:-<IP>}:8080"
+say "HTTPS для камеры на телефоне (самоподписанный сертификат): https://${IP:-<IP>}:8443"
 say "Администратор: admin / $ADMIN_PASSWORD (смените пароль после первого входа)"
 say "Демо-пользователь: demo / $DEMO_PASSWORD"
 say "Свой пароль администратора можно задать так: ADMIN_PASSWORD=900901 sudo -E bash install.sh"

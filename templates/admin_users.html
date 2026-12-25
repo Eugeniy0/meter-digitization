@@ -5,11 +5,12 @@
 <section class="card">
 <div class="table-wrap">
 <table>
-  <thead><tr><th>Логин</th><th>Роль</th><th>Статус</th><th>Приборов</th><th></th></tr></thead>
+  <thead><tr><th>Логин</th><th>E-mail</th><th>Роль</th><th>Статус</th><th>Приборов</th><th></th></tr></thead>
   <tbody>
   {% for u in users %}
     <tr>
       <td>{{ u.username }}</td>
+      <td>{{ u.email or '—' }}</td>
       <td>
         <form method="post" action="{{ url_for('admin.change_role', user_id=u.id) }}" class="inline">
           <input type="hidden" name="_csrf_token" value="{{ _csrf_token }}">

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
+    email TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
     is_blocked INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -55,7 +56,14 @@ CREATE TABLE IF NOT EXISTS settings (
 INSERT OR IGNORE INTO settings(key, value) VALUES
     ('growth_percent', '30'),
     ('min_interval_hours', '1'),
-    ('max_interval_days', '120');
+    ('max_interval_days', '120'),
+    ('smtp_host', ''),
+    ('smtp_port', '587'),
+    ('smtp_security', 'starttls'),
+    ('smtp_user', ''),
+    ('smtp_password', ''),
+    ('smtp_from', ''),
+    ('alert_recipients', '');
 
 CREATE TABLE IF NOT EXISTS login_attempts (
     identifier TEXT PRIMARY KEY,
