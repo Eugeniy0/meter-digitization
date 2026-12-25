@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from datetime import datetime
 from pathlib import Path
 
@@ -25,6 +26,26 @@ from .reports import consumption_series
 from .security import current_user, login_required, visible_device
 
 bp = Blueprint("dashboard", __name__)
+
+_IMAGE_PATH_RE = re.compile(r"^uploads/[A-Za-z0-9._-]+\.(?:jpg|jpeg|png|webp)$", re.IGNORECASE)
+MAX_BATCH_ROWS = 100
+
+
+def _clean_image_path(value: str | None) -> str | None:
+    """Accept only paths produced by save_upload (data/uploads/<file>)."""
+    raw = (value or "").strip().replace("\\", "/")
+    return raw if _IMAGE_PATH_RE.match(raw) else None
+
+
+def _clean_original(raw: str) -> float | None:
+    text = (raw or "").strip().replace(",", ".")
+    if not text:
+        return None
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) and number >= 0 else None
 
 
 @bp.route("/")
@@ -81,7 +102,7 @@ def new_reading(device_id: int):
                         now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
                     )
         elif request.form.get("image_path"):
-            image_rel = request.form["image_path"]
+            image_rel = _clean_image_path(request.form["image_path"])
 
         if not raw_value:
             flash("Введите значение показания или приложите фотографию циферблата.", "error")
@@ -109,13 +130,7 @@ def new_reading(device_id: int):
                 now=datetime.now().strftime("%Y-%m-%dT%H:%M"),
             )
 
-        original = None
-        raw_original = request.form.get("original_value", "").strip().replace(",", ".")
-        if raw_original:
-            try:
-                original = float(raw_original)
-            except ValueError:
-                original = None
+        original = _clean_original(request.form.get("original_value", ""))
         if original is None and recognized and recognized["value"] is not None:
             original = float(recognized["value"])
         manually = 1 if original is not None and abs(original - value) > 1e-9 else 0
@@ -202,6 +217,7 @@ def batch_readings(device_id: int):
                 row_count = int(request.form.get("row_count", "0"))
             except ValueError:
                 row_count = 0
+            row_count = max(0, min(row_count, MAX_BATCH_ROWS))
             saved = 0
             skipped = 0
             for i in range(row_count):
@@ -219,11 +235,7 @@ def batch_readings(device_id: int):
                 except ValueError:
                     skipped += 1
                     continue
-                raw_original = request.form.get(f"original_{i}", "").strip().replace(",", ".")
-                try:
-                    original = float(raw_original) if raw_original else None
-                except ValueError:
-                    original = None
+                original = _clean_original(request.form.get(f"original_{i}", ""))
                 # A row typed by hand (nothing was recognized) is a manual edit too.
                 manually = 1 if original is None or abs(original - value) > 1e-9 else 0
                 db.execute(
@@ -237,7 +249,7 @@ def batch_readings(device_id: int):
                         value,
                         original,
                         manually,
-                        request.form.get(f"image_{i}") or None,
+                        _clean_image_path(request.form.get(f"image_{i}")),
                     ),
                 )
                 saved += 1
@@ -321,18 +333,20 @@ def notifications():
                JOIN devices d ON d.id = r.device_id
                ORDER BY n.created_at DESC LIMIT 100"""
         ).fetchall()
-        db.execute("UPDATE notifications SET is_read = 1 WHERE is_read = 0")
     else:
         rows = db.execute(
             """SELECT n.*, d.serial FROM notifications n
                JOIN readings r ON r.id = n.reading_id
                JOIN devices d ON d.id = r.device_id
-               WHERE r.user_id = ? ORDER BY n.created_at DESC LIMIT 100""",
+               WHERE d.owner_id = ? ORDER BY n.created_at DESC LIMIT 100""",
             (user["id"],),
         ).fetchall()
         db.execute(
             """UPDATE notifications SET is_read = 1 WHERE is_read = 0
-               AND reading_id IN (SELECT id FROM readings WHERE user_id = ?)""",
+               AND reading_id IN (
+                   SELECT r.id FROM readings r JOIN devices d ON d.id = r.device_id
+                   WHERE d.owner_id = ?
+               )""",
             (user["id"],),
         )
     db.commit()

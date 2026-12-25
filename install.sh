@@ -204,4 +204,4 @@ say "Готово. Приложение доступно на http://${IP:-<IP>}
 say "HTTPS для камеры на телефоне (самоподписанный сертификат): https://${IP:-<IP>}:8443"
 say "Администратор: admin / $ADMIN_PASSWORD (смените пароль после первого входа)"
 say "Демо-пользователь: demo / $DEMO_PASSWORD"
-say "Свой пароль администратора можно задать так: ADMIN_PASSWORD=900901 sudo -E bash install.sh"
+say "Свой пароль администратора можно задать так: sudo ADMIN_PASSWORD=900901 bash install.sh"

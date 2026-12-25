@@ -39,11 +39,13 @@ def recognize_photo(device_id: int):
         path = save_upload(upload, Path(current_app.config["UPLOAD_DIR"]))
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    except OSError as exc:
+        return jsonify({"error": f"Не удалось сохранить файл: {exc}"}), 500
     try:
         result = recognize(path, digits=int(device["digits"]), dials=int(device["dials"]))
         result["image_path"] = str(path.relative_to(path.parent.parent)).replace("\\", "/")
         if result["value"] is None:
             result["error"] = result.get("error", "Не удалось распознать показание")
         return jsonify(result), 200 if result["value"] is not None else 422
-    except ValueError as exc:
+    except (ValueError, OSError) as exc:
         return jsonify({"error": str(exc)}), 422

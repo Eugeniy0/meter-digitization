@@ -15,6 +15,7 @@ from .mailer import (
     invalid_recipients,
     send_email,
     split_recipients,
+    valid_sender,
 )
 from .security import admin_required, current_user
 
@@ -31,6 +32,13 @@ def users():
     return render_template("admin_users.html", users=rows)
 
 
+def _user_missing(db, user_id: int) -> bool:
+    if db.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone() is not None:
+        return False
+    flash("Пользователь не найден.", "error")
+    return True
+
+
 @bp.route("/users/<int:user_id>/role", methods=["POST"])
 @admin_required
 def change_role(user_id: int):
@@ -42,6 +50,8 @@ def change_role(user_id: int):
         flash("Нельзя снять права администратора с себя.", "error")
         return redirect(url_for("admin.users"))
     db = get_db()
+    if _user_missing(db, user_id):
+        return redirect(url_for("admin.users"))
     db.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
     db.commit()
     flash("Роль обновлена.", "success")
@@ -55,6 +65,8 @@ def toggle_block(user_id: int):
         flash("Нельзя заблокировать себя.", "error")
         return redirect(url_for("admin.users"))
     db = get_db()
+    if _user_missing(db, user_id):
+        return redirect(url_for("admin.users"))
     db.execute(
         "UPDATE users SET is_blocked = CASE is_blocked WHEN 1 THEN 0 ELSE 1 END WHERE id = ?",
         (user_id,),
@@ -88,6 +100,8 @@ def reset_password(user_id: int):
         flash("Новый пароль должен содержать не менее 6 символов.", "error")
         return redirect(url_for("admin.users"))
     db = get_db()
+    if _user_missing(db, user_id):
+        return redirect(url_for("admin.users"))
     db.execute(
         "UPDATE users SET password_hash = ? WHERE id = ?",
         (generate_password_hash(password), user_id),
@@ -133,7 +147,7 @@ def settings():
                 if bad:
                     raise ValueError("Некорректный e-mail получателя: " + ", ".join(bad))
                 sender = request.form.get("smtp_from", "").strip()
-                if sender and not split_recipients(sender):
+                if sender and not valid_sender(sender):
                     raise ValueError("Некорректный e-mail отправителя")
                 mail_updates = {
                     "smtp_host": host,
@@ -199,7 +213,8 @@ def email_test():
 def report():
     db = get_db()
     summary = db.execute(
-        """SELECT COUNT(*) AS devices, COALESCE(SUM(reading_count), 0) AS readings FROM (
+        """SELECT COUNT(*) AS devices, COALESCE(SUM(reading_count), 0) AS readings,
+                  (SELECT COUNT(*) FROM anomalies) AS anomalies FROM (
                  SELECT d.id, (SELECT COUNT(*) FROM readings r WHERE r.device_id = d.id) AS reading_count
                  FROM devices d)"""
     ).fetchone()

@@ -13,9 +13,10 @@ import smtplib
 import ssl
 import threading
 from email.message import EmailMessage
+from email.utils import parseaddr
 
 logger = logging.getLogger(__name__)
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 SPLIT_RE = re.compile(r"[,;\s]+")
 
 DEFAULTS = {
@@ -30,7 +31,21 @@ DEFAULTS = {
 
 
 def valid_email(value: str) -> bool:
-    return bool(EMAIL_RE.match((value or "").strip()))
+    text = (value or "").strip()
+    if ".." in text or text.startswith(".") or "@." in text:
+        return False
+    return bool(EMAIL_RE.match(text))
+
+
+def valid_sender(value: str) -> bool:
+    """Allow either a plain address or the usual ``Name <address>`` form."""
+    text = (value or "").strip()
+    if not text or "\r" in text or "\n" in text:
+        return False
+    if valid_email(text):
+        return True
+    name, address = parseaddr(text)
+    return bool(name and address and text.endswith(">") and valid_email(address))
 
 
 def split_recipients(raw: str) -> list[str]:
@@ -93,11 +108,16 @@ def send_email(
         return False, "Не указаны получатели писем."
 
     sender = config.get("sender") or config.get("user") or "meter@localhost"
-    message = EmailMessage()
-    message["Subject"] = subject
-    message["From"] = sender
-    message["To"] = ", ".join(addresses)
-    message.set_content(body)
+    # SMTP needs the bare address in MAIL FROM; the display name stays in From.
+    envelope_sender = parseaddr(sender)[1] or sender
+    try:
+        message = EmailMessage()
+        message["Subject"] = " ".join(str(subject).splitlines())
+        message["From"] = sender
+        message["To"] = ", ".join(addresses)
+        message.set_content(body)
+    except Exception as exc:
+        return False, f"Ошибка формирования письма: {exc}"
 
     server = None
     try:
@@ -113,7 +133,7 @@ def send_email(
             server.ehlo()
         if config.get("user"):
             server.login(config["user"], config.get("password", ""))
-        server.send_message(message, from_addr=sender, to_addrs=addresses)
+        server.send_message(message, from_addr=envelope_sender, to_addrs=addresses)
         return True, f"Письмо отправлено: {', '.join(addresses)}"
     except Exception as exc:  # network/auth errors should never crash the request
         return False, f"Ошибка отправки письма: {exc}"
@@ -171,7 +191,11 @@ def notify_anomaly(
     subject, body = _anomaly_message(config, device, events)
     if background:
         def _send_logged() -> None:
-            ok, status = send_email(config, recipients, subject, body)
+            try:
+                ok, status = send_email(config, recipients, subject, body)
+            except Exception as exc:  # never let a daemon thread fail silently
+                logger.warning("Background anomaly email crashed: %s", exc)
+                return
             if not ok:
                 logger.warning("Background anomaly email failed: %s", status)
 

@@ -37,7 +37,7 @@ python run.py
 | `admin` | `admin123` | администратор |
 | `demo` | `demo123` | пользователь с тремя приборами и историей |
 
-При установке через `install.sh` пароли можно задать: `ADMIN_PASSWORD=... DEMO_PASSWORD=... sudo -E bash install.sh`.
+При установке через `install.sh` пароли можно задать: `sudo ADMIN_PASSWORD=... DEMO_PASSWORD=... bash install.sh`.
 
 ## Автономная установка на Debian 13.7
 
@@ -77,7 +77,8 @@ templates/            HTML-шаблоны Jinja2
 static/               CSS и JavaScript (график, камера, распознавание)
 schema.sql            схема базы данных SQLite
 app/models/           веса классификатора цифр (digit_mlp.npz)
-samples/              размеченные фото и labels.json
+samples/              три подтверждённых размеченных фото с labels.json и
+                      исходные примеры для проверки распознавания
 scripts/              seed_admin.py, seed_demo.py, train_digit_model.py,
                       eval_samples.py, render_diagrams.py, md_to_docx.py
 .opencode/skills/     навыки opencode для ИИ-агента

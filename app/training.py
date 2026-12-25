@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import secrets
 import subprocess
 import sys
 from datetime import datetime
@@ -73,6 +74,9 @@ def upload():
         flash("Выберите хотя бы одно фото.", "error")
         return redirect(url_for("training.index"))
 
+    kind = request.form.get("kind", "water")
+    if kind not in ("water", "electricity"):
+        kind = "water"
     labels = _load_labels()
     SAMPLES.mkdir(parents=True, exist_ok=True)
     saved = 0
@@ -80,10 +84,10 @@ def upload():
         ext = Path(upload_file.filename).suffix.lower()
         if ext not in ALLOWED:
             continue
-        name = f"upload_{datetime.now():%Y%m%d_%H%M%S}_{saved}{ext}"
+        name = f"upload_{datetime.now():%Y%m%d_%H%M%S}_{secrets.token_hex(4)}{ext}"
         upload_file.save(SAMPLES / name)
         labels[name] = {
-            "kind": request.form.get("kind", "water"),
+            "kind": kind,
             "digits": digits,
             "dials": 1,
             "value": number,
@@ -134,7 +138,7 @@ def train_model():
 def delete_sample():
     name = request.form.get("name", "")
     labels = _load_labels()
-    if name in labels:
+    if name in labels and Path(name).name == name:
         labels.pop(name)
         _save_labels(labels)
         photo = SAMPLES / name

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 
 from flask import Blueprint, Response, abort
 from openpyxl import Workbook
@@ -69,7 +70,9 @@ def export(device_id: int, fmt: str):
         abort(404)
     device = get_db().execute("SELECT * FROM devices WHERE id = ?", (device_id,)).fetchone()
     rows = rows_for(device_id)
-    safe_serial = "".join(c if c.isalnum() else "_" for c in device["serial"])
+    # HTTP headers are latin-1: keep only ASCII characters in the file name.
+    safe_serial = re.sub(r"[^A-Za-z0-9_-]+", "_", device["serial"]).strip("_-")
+    safe_serial = safe_serial[:60] or "device"
 
     if fmt == "csv":
         out = io.StringIO(newline="")

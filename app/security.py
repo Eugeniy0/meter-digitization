@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import wraps
 
-from flask import abort, g, redirect, request, session, url_for
+from flask import abort, g, jsonify, redirect, request, session, url_for
 
 from . import get_db
 
@@ -29,8 +29,8 @@ def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         if current_user() is None:
-            if request.is_json:
-                abort(401, description="Требуется авторизация")
+            if request.path.startswith("/api/") or request.is_json:
+                return jsonify({"error": "Требуется авторизация"}), 401
             return redirect(url_for("auth.login", next=request.full_path.rstrip("?")))
         return view(*args, **kwargs)
 

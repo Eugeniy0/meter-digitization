@@ -551,3 +551,248 @@ def test_anomaly_email_goes_to_owner_and_admin_recipients(client, monkeypatch):
     assert captured["recipients"] == ["owner1@example.ru", "admin@example.ru"]
     assert "W-1" in captured["subject"]
     assert "Резкий рост" in captured["body"]
+
+
+def test_email_validation_and_sender_display_name(client, monkeypatch):
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+    from app import mailer
+
+    assert not mailer.valid_email("<meter@example.ru>")
+    assert not mailer.valid_email("a@b")
+    assert mailer.valid_email("user@example.ru")
+    assert mailer.valid_sender("meter@example.ru")
+    assert mailer.valid_sender("Счётчики.online <meter@example.ru>")
+    assert not mailer.valid_sender("bad <not-an-email>")
+    assert not mailer.valid_sender("Name <meter@example.ru>\nBcc: x@example.ru")
+
+    con = package._connect()
+    con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss3", generate_password_hash("password1")),
+    )
+    con.commit()
+    con.close()
+    client.post("/login", data={"username": "boss3", "password": "password1"})
+    response = client.post(
+        "/admin/settings",
+        data={
+            "growth_percent": "30",
+            "min_interval_hours": "1",
+            "max_interval_days": "120",
+            "smtp_host": "smtp.example.ru",
+            "smtp_port": "587",
+            "smtp_security": "starttls",
+            "smtp_user": "bot@example.ru",
+            "smtp_password": "secret",
+            "smtp_from": "Счётчики.online <meter@example.ru>",
+            "alert_recipients": "admin@example.ru",
+        },
+        follow_redirects=True,
+    )
+    assert "Настройки сохранены" in response.data.decode("utf-8", "ignore")
+    con = package._connect()
+    stored = con.execute(
+        "SELECT value FROM settings WHERE key = 'smtp_from'"
+    ).fetchone()["value"]
+    con.close()
+    assert stored == "Счётчики.online <meter@example.ru>"
+
+
+def test_cyrillic_serial_export_has_latin1_header(client):
+    client.post("/register", data={"username": "worker3", "password": "password3"})
+    client.post("/login", data={"username": "worker3", "password": "password3"})
+    client.post(
+        "/devices/new",
+        data={
+            "kind": "water",
+            "serial": "Счётчик №1",
+            "location": "Кухня",
+            "digits": "6",
+            "dials": "1",
+        },
+    )
+    for path in ("/devices/1/export.csv", "/devices/1/export.xlsx"):
+        response = client.get(path)
+        assert response.status_code == 200
+        disposition = response.headers["Content-Disposition"]
+        disposition.encode("latin-1")  # HTTP headers must stay ASCII/latin-1
+        assert all(ord(ch) < 128 for ch in disposition)
+        assert "readings_" in disposition
+
+
+def test_admin_report_shows_total_anomaly_count(client):
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+
+    con = package._connect()
+    uid = con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss4", generate_password_hash("password1")),
+    ).lastrowid
+    did = con.execute(
+        """INSERT INTO devices(owner_id, kind, serial, location, digits, dials)
+           VALUES (?, 'water', 'W-100', 'Кухня', 6, 1)""",
+        (uid,),
+    ).lastrowid
+    for i in range(105):
+        rid = con.execute(
+            """INSERT INTO readings(device_id, user_id, reading_at, value)
+               VALUES (?, ?, ?, ?)""",
+            (did, uid, f"2026-01-{1 + i // 24:02d}T{i % 24:02d}:00", 100 + i),
+        ).lastrowid
+        con.execute(
+            """INSERT INTO anomalies(reading_id, kind, severity, message)
+               VALUES (?, 'growth_spike', 'warning', 'Тестовая аномалия')""",
+            (rid,),
+        )
+    con.commit()
+    con.close()
+
+    client.post("/login", data={"username": "boss4", "password": "password1"})
+    page = client.get("/admin/report").data.decode("utf-8", "ignore")
+    assert "Аномалий: <strong>105</strong>" in page
+
+
+def test_owner_sees_notification_for_admin_entered_reading(client):
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+
+    client.post(
+        "/register",
+        data={"username": "owner2", "password": "password2", "email": "owner2@example.ru"},
+    )
+    client.post("/login", data={"username": "owner2", "password": "password2"})
+    client.post(
+        "/devices/new",
+        data={
+            "kind": "water",
+            "serial": "W-77",
+            "location": "Ванная",
+            "digits": "6",
+            "dials": "1",
+        },
+    )
+    con = package._connect()
+    con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss5", generate_password_hash("password1")),
+    )
+    con.commit()
+    con.close()
+
+    client.post("/logout")
+    client.post("/login", data={"username": "boss5", "password": "password1"})
+    client.post(
+        "/devices/1/readings/new",
+        data={"value": "10", "reading_at": "2026-01-01T10:00"},
+        follow_redirects=True,
+    )
+    client.post(
+        "/devices/1/readings/new",
+        data={"value": "100", "reading_at": "2026-01-01T10:10"},
+        follow_redirects=True,
+    )
+    client.post("/logout")
+    client.post("/login", data={"username": "owner2", "password": "password2"})
+    page = client.get("/notifications").data.decode("utf-8", "ignore")
+    assert "Обнаружена аномалия" in page
+    assert "W-77" in page
+
+
+def test_unauthenticated_api_returns_json_401(client):
+    response = client.post("/api/devices/1/recognize")
+    assert response.status_code == 401
+    assert response.is_json
+    assert "error" in response.get_json()
+
+
+def test_send_email_envelope_uses_bare_sender_address(monkeypatch):
+    import smtplib
+
+    from app import mailer
+
+    captured = {}
+
+    class FakeSMTP:
+        def __init__(self, host, port, timeout=None):
+            captured["host"] = (host, port, timeout)
+
+        def ehlo(self):
+            pass
+
+        def starttls(self, context=None):
+            captured["starttls"] = True
+
+        def login(self, user, password):
+            captured["login"] = (user, password)
+
+        def send_message(self, message, from_addr=None, to_addrs=None):
+            captured["from"] = from_addr
+            captured["to"] = to_addrs
+            captured["subject"] = message["Subject"]
+
+        def quit(self):
+            pass
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    ok, _status = mailer.send_email(
+        {
+            "host": "smtp.example.ru",
+            "port": 587,
+            "security": "starttls",
+            "user": "bot@example.ru",
+            "password": "secret",
+            "sender": "Счётчики.online <meter@example.ru>",
+        },
+        ["owner@example.ru"],
+        "Аномалия",
+        "Текст",
+    )
+    assert ok
+    assert captured["host"] == ("smtp.example.ru", 587, 10)
+    assert captured["starttls"] is True
+    assert captured["login"] == ("bot@example.ru", "secret")
+    assert captured["from"] == "meter@example.ru"
+    assert captured["to"] == ["owner@example.ru"]
+    assert captured["subject"] == "Аномалия"
+
+
+def test_login_next_rejects_external_and_backslash_targets(client):
+    from urllib.parse import quote
+
+    client.post("/register", data={"username": "nav", "password": "password1"})
+    for target in ("//evil.example", "/\\evil.example", "https://evil.example"):
+        client.post("/logout")
+        response = client.post(
+            f"/login?next={quote(target, safe='')}",
+            data={"username": "nav", "password": "password1"},
+        )
+        assert response.status_code == 302
+        assert response.headers["Location"] == "/"
+
+
+def test_admin_actions_on_missing_user_report_error(client):
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+
+    con = package._connect()
+    con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss6", generate_password_hash("password1")),
+    )
+    con.commit()
+    con.close()
+    client.post("/login", data={"username": "boss6", "password": "password1"})
+    for path, data in (
+        ("/admin/users/999/role", {"role": "admin"}),
+        ("/admin/users/999/block", {}),
+        ("/admin/users/999/reset-password", {"password": "password2"}),
+    ):
+        response = client.post(path, data=data, follow_redirects=True)
+        page = response.data.decode("utf-8", "ignore")
+        assert "Пользователь не найден." in page

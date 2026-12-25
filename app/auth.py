@@ -125,8 +125,15 @@ def login():
 
             target = request.args.get("next") or url_for("dashboard.index")
             parts = urlsplit(target)
-            # Only local paths: reject //evil.example and absolute URLs.
-            if parts.scheme or parts.netloc or not parts.path.startswith("/"):
+            # Only local paths: reject //evil.example, /\evil.example and URLs.
+            if (
+                not target.startswith("/")
+                or target.startswith("//")
+                or "\\" in target
+                or any(ord(ch) < 32 for ch in target)
+                or parts.scheme
+                or parts.netloc
+            ):
                 target = url_for("dashboard.index")
             return redirect(target)
     return render_template("login.html")
