@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import math
 
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from werkzeug.security import generate_password_hash
@@ -104,8 +105,8 @@ def settings():
             for key, value in values.items():
                 if key in ("growth_percent", "min_interval_hours", "max_interval_days"):
                     number = float(value.replace(",", "."))
-                    if number <= 0:
-                        raise ValueError("Пороги должны быть положительными")
+                    if not math.isfinite(number) or number <= 0:
+                        raise ValueError("Пороги должны быть конечными положительными числами")
                     value = str(number)
                 db.execute("UPDATE settings SET value = ? WHERE key = ?", (value, key))
             # Thresholds changed: rebuild stored anomalies for every device.

@@ -86,8 +86,9 @@ sudo -u "$RUN_USER" -H "$PY" -m pip install -r requirements.txt
 # --- 6. Администратор и демо-данные -----------------------------------------
 say "Создание администратора и демо-данных"
 ADMIN_PASSWORD="${ADMIN_PASSWORD:-admin123}"
+DEMO_PASSWORD="${DEMO_PASSWORD:-demo123}"
 sudo -u "$RUN_USER" -H env ADMIN_PASSWORD="$ADMIN_PASSWORD" "$PY" scripts/seed_admin.py
-sudo -u "$RUN_USER" -H "$PY" scripts/seed_demo.py
+sudo -u "$RUN_USER" -H env DEMO_PASSWORD="$DEMO_PASSWORD" "$PY" scripts/seed_demo.py
 
 # --- 7. ИИ-агент opencode -----------------------------------------------------
 say "Установка ИИ-агента opencode"
@@ -180,5 +181,5 @@ fi
 IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 say "Готово. Приложение доступно на http://${IP:-<IP>}:8080"
 say "Администратор: admin / $ADMIN_PASSWORD (смените пароль после первого входа)"
-say "Демо-пользователь: demo / demo123"
+say "Демо-пользователь: demo / $DEMO_PASSWORD"
 say "Свой пароль администратора можно задать так: ADMIN_PASSWORD=900901 sudo -E bash install.sh"

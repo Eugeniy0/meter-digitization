@@ -323,3 +323,53 @@ def test_anomaly_gap():
         {"growth_percent": 30, "min_interval_hours": 1, "max_interval_days": 120},
     )
     assert any(a["kind"] == "interval_long" for a in result)
+
+
+def test_same_timestamp_is_anomaly():
+    result = detect_anomalies(
+        {"value": 100, "reading_at": "2026-01-01T10:00"},
+        {"value": 150, "reading_at": "2026-01-01T10:00"},
+        {"growth_percent": 30, "min_interval_hours": 1, "max_interval_days": 120},
+    )
+    kinds = {a["kind"] for a in result}
+    assert "interval_short" in kinds and "growth_spike" in kinds
+
+
+def test_consumption_keeps_small_differences():
+    from app.reports import consumption_series
+
+    rows = [
+        {"value": 0.0004, "reading_at": "2026-01-01T10:00"},
+        {"value": 0.0008, "reading_at": "2026-01-02T10:00"},
+    ]
+    assert consumption_series(rows)[0]["consumption"] == 0.0004
+
+
+def test_admin_settings_reject_non_finite(tmp_path, monkeypatch):
+    from werkzeug.security import generate_password_hash
+
+    import app as package
+
+    monkeypatch.setattr(package, "DB_PATH", tmp_path / "admin.db")
+    monkeypatch.setattr(package, "UPLOAD_DIR", tmp_path / "uploads")
+    application = create_app({"TESTING": True, "SECRET_KEY": "admin-test"})
+    con = package._connect()
+    con.execute(
+        "INSERT INTO users(username, password_hash, role) VALUES (?, ?, 'admin')",
+        ("boss", generate_password_hash("password1")),
+    )
+    con.commit()
+    con.close()
+    client = application.test_client()
+    client.post("/login", data={"username": "boss", "password": "password1"})
+    response = client.post(
+        "/admin/settings",
+        data={"growth_percent": "nan", "min_interval_hours": "1", "max_interval_days": "120"},
+    )
+    assert response.status_code == 200
+    con = package._connect()
+    stored = con.execute(
+        "SELECT value FROM settings WHERE key = 'growth_percent'"
+    ).fetchone()["value"]
+    con.close()
+    assert stored != "nan"

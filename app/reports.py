@@ -15,7 +15,7 @@ def consumption_series(readings) -> list[dict]:
             result.append(
                 {
                     "date": row["reading_at"],
-                    "consumption": round(value - previous, 3),
+                    "consumption": float(f"{value - previous:.12g}"),
                     "value": value,
                 }
             )

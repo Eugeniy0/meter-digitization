@@ -44,7 +44,7 @@ def rows_for(device_id: int):
     rows = []
     for r in readings:
         value = float(r["value"])
-        consumption = "" if previous is None else round(value - previous, 3)
+        consumption = "" if previous is None else float(f"{value - previous:.12g}")
         rows.append(
             [
                 r["reading_at"],

@@ -1,5 +1,6 @@
 """Populate demo data for the video demonstration (3 devices, history, anomaly)."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -9,7 +10,8 @@ from werkzeug.security import generate_password_hash
 
 from app import _connect, init_db
 
-password = "demo123"
+explicit_password = os.environ.get("DEMO_PASSWORD")
+password = explicit_password or "demo123"
 
 init_db()
 con = _connect()
@@ -25,6 +27,12 @@ try:
         user_id = cur.lastrowid
     else:
         user_id = user["id"]
+        if explicit_password:
+            con.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (generate_password_hash(explicit_password), user_id),
+            )
+            con.commit()
 
     existing = con.execute("SELECT COUNT(*) AS n FROM devices").fetchone()["n"]
     if existing == 0:
@@ -57,7 +65,7 @@ try:
                 (device_id, user_id, at, value),
             )
         con.commit()
-        print("Demo data created: demo / demo123")
+        print("Demo data created: demo / " + password)
     else:
         print("Demo data already present")
 finally:

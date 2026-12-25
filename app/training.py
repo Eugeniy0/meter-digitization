@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -64,8 +65,8 @@ def upload():
     except ValueError:
         flash("Укажите корректное значение (число) и разрядность.", "error")
         return redirect(url_for("training.index"))
-    if number < 0 or not (1 <= digits <= 12):
-        flash("Значение должно быть неотрицательным, разрядность — от 1 до 12.", "error")
+    if not math.isfinite(number) or number < 0 or not (1 <= digits <= 12):
+        flash("Значение должно быть конечным неотрицательным, разрядность — от 1 до 12.", "error")
         return redirect(url_for("training.index"))
     files = [f for f in request.files.getlist("photos") if f and f.filename]
     if not files:

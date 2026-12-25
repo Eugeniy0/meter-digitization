@@ -109,7 +109,7 @@ def detect_anomalies(
     interval_min = float(settings.get(MIN_INTERVAL_KEY, 1.0))
     interval_max = float(settings.get(MAX_INTERVAL_KEY, 120.0)) * 24.0
 
-    if 0 < hours < interval_min:
+    if hours < interval_min:
         result.append(
             {
                 "kind": "interval_short",
@@ -132,7 +132,7 @@ def detect_anomalies(
             }
         )
 
-    if hours > 0 and prev_value > 0:
+    if prev_value > 0:
         ratio = (value - prev_value) / prev_value * 100.0
         norm_hours = max(hours, interval_min)
         threshold = growth_limit * (norm_hours / 24.0) ** 0.6
